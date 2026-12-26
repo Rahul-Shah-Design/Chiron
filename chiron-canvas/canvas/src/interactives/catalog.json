@@ -1,0 +1,28 @@
+{
+  "iceland-rift": {
+    "title": "Why Iceland exists",
+    "summary": "Cross-section of the Mid-Atlantic Ridge under Iceland: two plates pulling apart, magma rising into the rift, a hotspot (mantle plume) underneath, and the island above sea level. Time runs continuously. Schematic, not to scale.",
+    "controls": {
+      "spreading": {
+        "label": "Spreading speed",
+        "type": "range",
+        "min": 0,
+        "max": 5,
+        "step": 0.5,
+        "unit": "cm per year",
+        "default": 2,
+        "default_mode": "open"
+      },
+      "hotspot": {
+        "label": "Hotspot",
+        "type": "switch",
+        "default": true,
+        "default_mode": "hidden"
+      }
+    },
+    "parts": ["plates", "rift", "magma", "hotspot", "island", "sea_level"],
+    "reports": ["spreading", "hotspot", "plates_moving", "island_size_percent", "island_above_sea", "elapsed_million_years"],
+    "milestones": ["island_below_sea_level", "island_back_above_sea_level"],
+    "model_note": "Plates move at the spreading speed whether or not the hotspot is on. The hotspot only adds extra magma, which builds crust thick enough to stand above sea level. With it off, the ridge still makes thin ordinary seafloor, the old thick crust is carried away and sinks, and the island shrinks below sea level. Faster spreading makes it shrink faster."
+  }
+}

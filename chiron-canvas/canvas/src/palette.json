@@ -1,0 +1,10 @@
+{
+  "orange": { "text": "#b45309", "fill": "#f97316" },
+  "red": { "text": "#b91c1c", "fill": "#ef4444" },
+  "blue": { "text": "#1d4ed8", "fill": "#60a5fa" },
+  "teal": { "text": "#0f766e", "fill": "#2dd4bf" },
+  "green": { "text": "#15803d", "fill": "#4ade80" },
+  "purple": { "text": "#7e22ce", "fill": "#c084fc" },
+  "brown": { "text": "#7c4a1e", "fill": "#b08968" },
+  "gray": { "text": "#475569", "fill": "#94a3b8" }
+}

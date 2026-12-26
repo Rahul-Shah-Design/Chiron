@@ -1,0 +1,5 @@
+node_modules/
+canvas/dist/
+data/
+data-slides/
+scripts/open-chiron*.vbs

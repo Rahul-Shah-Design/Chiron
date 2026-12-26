@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "canvas": {
+      "command": "node",
+      "args": ["server/channel.js"],
+      "env": {
+        "CHIRON_LAYOUT": "${CHIRON_LAYOUT:-stream}",
+        "CHIRON_PORT": "${CHIRON_PORT:-}",
+        "CHIRON_DATA": "${CHIRON_DATA:-}"
+      }
+    }
+  }
+}
