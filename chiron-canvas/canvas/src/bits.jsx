@@ -65,7 +65,7 @@ export const KIND = {
   try: ['Try it', 'M5 4v12l10-6z'],
   question: ['Question', 'M7 7a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M10 15.5v.5'],
   make: ['Make', 'M4 16l2-6 8-6 2 2-6 8zM12 6l2 2'],
-  calibration: ['Where to start', 'M4 15h3V9H4zM8.5 15h3V5h-3zM13 15h3v-4h-3z'],
+  calibration: ['Where you’re at', 'M4 15h3V9H4zM8.5 15h3V5h-3zM13 15h3v-4h-3z'],
   quiz: ['Quiz', 'M5 4h10v12H5zM7.5 8h5M7.5 11h5'],
   conversation: ['Conversation', 'M4 5h12v8H9l-3 3v-3H4z'],
 }

@@ -37,7 +37,8 @@ export function checkDrill(d) {
       if (q.choices.length < 2 || q.choices.length > 4 || !q.choices.includes(q.answer)) return 'A tapped question has two to four choices, and answer must be one of them.'
     } else if (!(q.accept?.length > 0)) return 'A typed drill question needs accept: every answer that counts as right. If the answers can\'t be listed, it is not a drill question.'
   }
-  if (new Set(all.map((q) => norm(q.situation))).size !== all.length) return 'Two drill questions have the same situation. Each must be really different, not a rewording.'
+  // With photos the words can repeat ("Which bird is this?"): then the pictures must differ.
+  if (new Set(all.map((q) => norm(q.situation) + '|' + (q.photo?.file ?? q.photo ?? ''))).size !== all.length) return 'Two drill questions have the same situation. Each must be really different, not a rewording.'
   const answers = new Set(main.map((q) => norm(q.answer ?? q.accept?.[0])))
   if (answers.size < 2) return 'Every question has the same answer, so there is nothing to tell apart. That is not a drill.'
   return null
@@ -51,7 +52,7 @@ export function makeDrill(d) {
   serve(state, bank)
   return { state, bank }
 }
-const forPage = (q, options) => ({ id: q.id, situation: q.situation, choices: options ? null : q.choices ? shuffle([...q.choices]) : null, typed: !options && !q.choices })
+const forPage = (q, options) => ({ id: q.id, situation: q.situation, ...(q.photo ? { photo: q.photo } : {}), choices: options ? null : q.choices ? shuffle([...q.choices]) : null, typed: !options && !q.choices })
 function serve(state, bank) {
   const turn = state.asked.length
   const i = bank.due.findIndex((x) => x.at <= turn)
@@ -66,7 +67,7 @@ export function answerDrill(state, bank, given) {
   const q = bank.current
   if (!q || state.done) return null
   const right = q.accept ? q.accept.some((a) => norm(a) === norm(given)) : norm(given) === norm(q.answer)
-  state.asked.push({ id: q.id, situation: q.situation, yours: String(given).slice(0, 200), right, answer: q.answer ?? q.accept[0], reason: q.reason })
+  state.asked.push({ id: q.id, situation: q.situation, ...(q.photo ? { photo: q.photo } : {}), yours: String(given).slice(0, 200), right, answer: q.answer ?? q.accept[0], reason: q.reason })
   if (right) state.streak++
   else {
     state.streak = 0

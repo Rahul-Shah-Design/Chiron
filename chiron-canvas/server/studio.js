@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { makeDrill, answerDrill, finish as finishDrill } from './drill.js'
+import { page as recognizePageHtml } from './recognize.js'
 import { groupOf } from './fading.js'
 // The app's core: plain code, no model. Holds the courses, applies what the learner does
 // and what Chiron's tools ask for, saves after every change, and tells the browser and
@@ -10,7 +11,7 @@ import { fsrs, createEmptyCard, Rating } from 'ts-fsrs'
 const scheduler = fsrs()
 const DONE = ['got_it', 'solid', 'skipped']
 export const STATUSES = ['not_started', 'learning', 'got_it', 'solid', 'refresh', 'skipped']
-export const KINDS = ['explain', 'try', 'question', 'make', 'calibration', 'quiz', 'conversation', 'card', 'drill']
+export const KINDS = ['explain', 'try', 'question', 'make', 'calibration', 'quiz', 'conversation', 'card', 'drill', 'recognize']
 export const DESIGNS = ['big_idea', 'side_by_side', 'steps', 'new_word', 'situation']
 
 const now = () => new Date().toISOString()
@@ -76,7 +77,43 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
   // The stream: slides the learner has brought in with Next. A slide Chiron has made but the learner
   // has not asked for yet has shown === false and stays out of sight.
   const shownSlides = (c) => c.deck.slides.filter((x) => x.shown !== false)
-  const tail = (c) => shownSlides(c).at(-1) ?? null
+  const shown = (c, id) => (id ? (shownSlides(c).find((x) => x.id === id) ?? null) : null)
+  // Where the lesson is. In the stream that is always the newest slide. In slides only the learner can
+  // go back to an earlier slide and ask for something there, so the lesson's place is kept by name:
+  // deck.live is the slide the lesson is on, deck.back_to is the slide it left for a side trip, and
+  // deck.at is the slide the learner last did something on (where a new slide goes).
+  // A course saved before this has none of the three, and reads as before: the last slide.
+  const tail = (c) => (slidesOnly && shown(c, c.deck.live)) || (shownSlides(c).at(-1) ?? null)
+  const backTo = (c) => (slidesOnly && c.deck.back_to !== tail(c)?.id && shown(c, c.deck.back_to)) || null
+  const isOpen = (c, s) => !!s && (s.id === tail(c)?.id || s.id === backTo(c)?.id) // the learner can still answer here
+  const standingOn = (c) => (slidesOnly && shown(c, c.deck.at)) || tail(c)
+  const stand = (c, id) => {
+    if (slidesOnly && id && shown(c, id)) c.deck.at = id
+  }
+  // Slides Chiron has made that wait for Next: where each one sits, and nothing about what is on it.
+  const waitingSlides = (c) =>
+    c.deck.slides.flatMap((x, i, all) => {
+      if (x.shown !== false) return []
+      const before = all.slice(0, i).findLast((y) => y.shown !== false)
+      return [{ after: before?.id ?? null, topic: x.topic ?? null }]
+    })
+  // What every event tells Chiron about where the learner is (slides only).
+  function whereNow(c) {
+    if (!slidesOnly || !tail(c)) return {}
+    const on = standingOn(c)
+    const lesson = tail(c)
+    const back = backTo(c)
+    const brief = (s) => ({ slide: s.id, name: s.name ?? s.title ?? null, topic: s.topic ?? null })
+    return {
+      where: {
+        learner_is_on: brief(on),
+        lesson_is_on: brief(lesson),
+        ...(on.id !== lesson.id && on.id !== back?.id ? { learner_went_back: true } : {}),
+        ...(back ? { side_trip: { left_the_lesson_at: brief(back), how: 'The learner went back for something and the lesson is waiting on that slide. When this side trip has nothing more to show, their Next button takes them back there by itself. Do not move the lesson on from here, and do not re-teach what is waiting.' } } : {}),
+        ...(waitingSlides(c).length ? { slides_waiting_for_next: waitingSlides(c).map((w) => ({ after: w.after, topic: w.topic })) } : {}),
+      },
+    }
+  }
   const isPage = (x) => x.kind === 'quiz' || x.kind === 'calibration'
 
   // ---------- the tutor ----------
@@ -85,7 +122,8 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
     // Two times with every event, in the learner's own time zone: now, and their last action in
     // this course (an answer, a message, Next or a review; not just having the page open).
     const last = courseId ? (store.courses.get(courseId)?.meta.last_action ?? null) : null
-    const e = { n: ++seq, at: now(), today: today(), now: localTime(), last_action: last, ...(last ? { time_since_last_action: ago(last) } : {}), kind, course: courseId, ...payload }
+    const cw = courseId ? store.courses.get(courseId) : null
+    const e = { n: ++seq, at: now(), today: today(), now: localTime(), last_action: last, ...(last ? { time_since_last_action: ago(last) } : {}), kind, course: courseId, ...payload, ...(cw ? whereNow(cw) : {}) }
     if (quiet.length) {
       e.since_last = quiet
       quiet = []
@@ -171,6 +209,11 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
         review_unsent: undefined,
         slides: shownSlides(c).map(forPage),
         waiting_slides: c.deck.slides.length - shownSlides(c).length,
+        // Slides only: where the lesson is, where it was left, and where a waiting slide will open.
+        live: tail(c)?.id ?? null,
+        back_to: backTo(c)?.id ?? null,
+        next_from: c.meta.want_next ? (shown(c, c.meta.next_from)?.id ?? tail(c)?.id ?? null) : null,
+        waiting: waitingSlides(c),
         pins: c.deck.pins,
         cards: c.cards,
         chat: c.chat,
@@ -395,6 +438,8 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
     queue_for: undefined,
     history: undefined, // earlier versions of an edited slide are kept on disk, not sent
     drill_bank: undefined, // a drill's answers stay here on the server
+    // The recognition game's deck holds its answers, so only its frame gets it (see recognizePage).
+    recognize: sl.recognize ? { title: sl.recognize.deck.title, reported: sl.recognize.reported, done: sl.recognize.done } : undefined,
     pending: sl.pending ? { text: sl.pending.text } : undefined,
     // A finished quiz shows which ones the app could check, on its own page. The key itself never leaves.
     questions: sl.questions.map(({ key, ...q }) => (sl.quiz?.done && !sl.quiz.skipped && q.attempts.length ? { ...q, result: { true: 'right', false: 'wrong' }[check({ ...q, key }, q.attempts.at(-1))] ?? null } : q)),
@@ -403,23 +448,62 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
 
   // A slide joins the stream only when the learner clicks Next. The two exceptions are both the
   // learner's own doing: the very first slide of a course, and a slide they already clicked Next for.
-  function addToTimeline(c, slide) {
+  // Where a new slide goes. Stream: the end. Slides only: straight after the slide it follows, which
+  // is the one Chiron names (after), else the one the learner clicked Next on and is waiting at, else
+  // the one they last did something on. It lands past any slides already waiting there, so several
+  // made in a row keep their order. A slide for a different topic than the one it follows joins the
+  // end of its own topic instead, so each topic's slides stay together.
+  function placeFor(c, slide, after) {
+    if (!slidesOnly) return { index: c.deck.slides.length, follows: null }
+    const all = c.deck.slides
+    let follows = after ?? (c.meta.want_next ? shown(c, c.meta.next_from) : null) ?? standingOn(c)
+    if (follows && !after && slide.topic && follows.topic && follows.topic !== slide.topic) {
+      follows = all.findLast((x) => x.topic === slide.topic) ?? all.at(-1)
+    }
+    let i = follows ? all.indexOf(follows) + 1 : all.length
+    while (all[i] && all[i].shown === false) i++
+    return { index: i, follows: follows ?? null }
+  }
+  function addToTimeline(c, slide, after) {
     slide.created = now()
     slide.shown = false
-    c.deck.slides.push(slide)
+    const first = !tail(c)
+    const { index, follows } = placeFor(c, slide, after)
+    c.deck.slides.splice(index, 0, slide)
     // Before a course is planned they are still answering the starting questions: each lands by itself.
-    if (!tail(c) || c.meta.want_next || c.meta.provisional) reveal(c, slide)
+    if (first || c.meta.want_next || c.meta.provisional) reveal(c, slide)
     store.save(c.meta.id, 'deck')
+    return follows
   }
-  function reveal(c, slide) {
+  // `from` is the slide the learner clicked Next on, when a click is what brought this slide in.
+  function reveal(c, slide, from = null) {
+    const was = tail(c)
+    const back = backTo(c)
     slide.shown = true
     slide.shown_at = now()
+    if (slidesOnly) {
+      if (was && was.id !== slide.id) {
+        const before = c.deck.slides.slice(0, c.deck.slides.indexOf(slide)).findLast((x) => x.shown !== false)
+        // They carried on from the slide the lesson was left on: the side trip is over.
+        if (from && back && from.id === back.id) delete c.deck.back_to
+        // The lesson moves somewhere other than straight on from where it was, or leaves a question
+        // there that they never got to answer or skip: remember where it was, so they can go back.
+        else if (!back && (from ? from.id !== was.id : before?.id !== was.id || (!was.quiz && was.questions.some((q) => q.open && !q.attempts.length)))) c.deck.back_to = was.id
+      }
+      c.deck.live = slide.id
+      c.deck.at = slide.id
+      if (c.deck.back_to === slide.id) delete c.deck.back_to
+    }
+    delete c.meta.next_from
     // Is Chiron waiting for an answer here? It decides which button is the main one: Skip or Next.
-    slide.awaiting = !slide.quiz && !slide.drill && (slide.questions.some((q) => q.open) || (!!slide.card && !slide.card.added) || !!slide.cardset)
+    slide.awaiting = !slide.quiz && !slide.drill && !slide.recognize && (slide.questions.some((q) => q.open) || (!!slide.card && !slide.card.added) || !!slide.cardset)
+    // The next starting page is the reply to the one before it.
+    if (slide.kind === 'calibration') for (const x of c.deck.slides) if (x.kind === 'calibration' && x !== slide && x.quiz?.done) x.replied = true
     c.meta.want_next = false
     const topic = c.meta.topics.find((t) => t.id === slide.topic)
     if (topic) {
-      c.meta.current_topic = topic.id
+      // A side trip into an earlier topic doesn't move the course's place.
+      if (!backTo(c)) c.meta.current_topic = topic.id
       if (topic.status === 'not_started') topic.status = 'learning'
     }
     store.save(c.meta.id, 'meta')
@@ -495,9 +579,10 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       kind: a.kind,
       ...(a.idea ? { idea: a.idea } : {}),
       ...(a.speaking ? { speaking: true } : {}), // speaking practice: spoken answers carry word timings
-      name: clip(a.name ?? (a.kind === 'card' ? 'Your card' : a.kind === 'quiz' ? 'Quiz' : a.kind === 'drill' ? 'Quick drill' : a.title), 22) ?? null, // shown in the slide list under its topic
+      name: clip(a.name ?? (a.kind === 'card' ? 'Your card' : a.kind === 'quiz' ? 'Quiz' : a.kind === 'drill' ? 'Quick drill' : a.kind === 'recognize' ? (a.recognize?.title ?? 'Recognize') : a.title), 22) ?? null, // shown in the slide list under its topic
       label: clip(a.label, 40) ?? null,
       title: clip(a.title, 100) ?? null,
+      ...(a.kind === 'calibration' && a.opening ? { opening: true } : {}), // "Before we start": the one open question; the rest are "Where you're at"
       wide: !!a.wide,
       text: clip(a.text, 1200) ?? null,
       visual: a.visual ?? null,
@@ -514,6 +599,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       ...(a.kind === 'card' && a.cards ? { cardset: { cards: a.cards.map((k, i) => ({ id: `c${i + 1}`, front: clip(k.front, 400), back: '', tries: 0, state: 'open', note: null, added: null })) } } : {}),
       ...(a.kind === 'card' && !a.cards ? { card: { front: clip(a.card_front, 400) ?? '', back: '', tries: 0, added: null, own: !!a.own, about: a.card_about ?? null,  } } : {}),
       ...(a.kind === 'drill' ? (({ state, bank }) => ({ drill: state, drill_bank: bank }))(makeDrill(a.drill)) : {}),
+      ...(a.kind === 'recognize' ? { recognize: { deck: a.recognize, state: null, reported: false, done: false, results: null } } : {}),
       ...(a.queue_for ? { queue_for: a.queue_for } : {}),
     }
   }
@@ -541,10 +627,10 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       store.save(c.meta.id, 'deck')
       return { slide, draft: true }
     }
-    addToTimeline(c, slide)
+    const follows = addToTimeline(c, slide, a.after ? findSlide(c, a.after) : null)
     heard(c.meta.id)
     changed()
-    return { slide, draft: false, shown: slide.shown }
+    return { slide, draft: false, shown: slide.shown, follows }
   }
 
   // A typed message that might be an answer waits on the slide until Chiron says which it was.
@@ -562,7 +648,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
     q.open = false
   }
   function dropPending(c) {
-    const s = tail(c)
+    const s = [tail(c), backTo(c)].find((x) => x?.pending)
     if (!s?.pending) return
     if (s.card) Object.assign(s.card, { back: s.pending.prev ?? '', tries: Math.max(0, s.card.tries - 1) })
     delete s.pending
@@ -640,12 +726,12 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       question: q.id,
       prompt: q.prompt,
       ...(q.level ? { level: q.level } : {}),
-      ...(a.skipped ? { skipped: true } : { choice: a.choice ?? undefined, text: a.text || undefined, order: a.order ?? undefined, point: a.point ?? undefined, confidence: a.confidence || undefined }),
+      ...(a.not_sure ? { not_sure: true } : a.skipped ? { skipped: true } : { choice: a.choice ?? undefined, text: a.text || undefined, order: a.order ?? undefined, point: a.point ?? undefined, confidence: a.confidence || undefined }),
       ...(ok === null ? {} : { app_checked: ok ? 'right' : 'wrong' }),
       attempt: q.attempts.length,
     }
   }
-  const say1 = (a) => (a.skipped ? 'Skipped' : a.order ? a.order.join(' → ') : a.point ? 'Marked a spot on the picture' : [a.choice, a.text].filter(Boolean).join('. '))
+  const say1 = (a) => (a.not_sure ? 'Not sure' : a.skipped ? 'Skipped' : a.order ? a.order.join(' → ') : a.point ? 'Marked a spot on the picture' : [a.choice, a.text].filter(Boolean).join('. '))
 
   const fromBrowser = {
     open(m) {
@@ -675,6 +761,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       const c = course(m.course)
       const s = c && findSlide(c, m.slide)
       if (!s) return
+      stand(c, s.id)
       const answered = []
       for (const q of s.questions) {
         const a = m.answers?.[q.id]
@@ -685,6 +772,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
         const skipped = !a || a.skipped || (a.choice_index == null && !a.text?.trim() && !order && !point)
         q.attempts.push({
           skipped,
+          ...(skipped && s.kind === 'calibration' ? { not_sure: true } : {}), // on the starting questions the button says "Not sure", and that is an answer
           choice_index: Number.isInteger(a?.choice_index) ? a.choice_index : null,
           choice: Number.isInteger(a?.choice_index) ? (q.choices?.[a.choice_index] ?? null) : null,
           text: clip(a?.text?.trim(), 4000) ?? '',
@@ -702,7 +790,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       delete s.pending
       s.awaiting = false // answered: Chiron's reply says whether it wants more
       const said = s.quiz
-        ? s.kind === 'quiz' ? 'Finished the quiz.' : 'Answered the starting questions.'
+        ? s.kind === 'quiz' ? 'Finished the quiz.' : s.questions.length === 1 ? say1(s.questions[0].attempts.at(-1)) : 'Answered the questions.'
         : s.questions.filter((q) => answered.some((x) => x.question === q.id)).map((q) => say1(q.attempts.at(-1))).join('\n')
       c.chat.push({ id: `m${++seq}`, from: 'learner', kind: 'answer', slide: s.id, text: said, at: now() })
       store.save(c.meta.id, 'chat')
@@ -733,7 +821,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
               how: 'These are your own drafts, made before you saw the answer. Read what the learner actually wrote, then respond in your own words (reuse or adjust the prepared feedback). Then show a prepared slide with from_draft, changing whatever their answer calls for, or make a new one.',
             }
       store.save(c.meta.id, 'meta')
-      emit(kind, c.meta.id, { slide: s.id, slide_kind: s.kind, title: s.title, answers: answered, ...(s.kind === 'quiz' ? { app_checked: { right: answered.filter((x) => x.app_checked === 'right').length, of: answered.filter((x) => x.app_checked).length } } : {}), ...(head_start ? { head_start } : {}) })
+      emit(kind, c.meta.id, { slide: s.id, slide_kind: s.kind, title: s.title, answers: answered, ...(s.kind === 'calibration' ? { stage: s.opening ? 'before_we_start' : 'where_youre_at' } : {}), ...(s.kind === 'quiz' ? { app_checked: { right: answered.filter((x) => x.app_checked === 'right').length, of: answered.filter((x) => x.app_checked).length } } : {}), ...(head_start ? { head_start } : {}) })
     },
     quiz_progress(m) {
       const s = course(m.course) && findSlide(course(m.course), m.slide)
@@ -762,24 +850,47 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       emit('quiz_skipped', m.course, { slide: s.id })
     },
     button(m) {
-      // "Just start teaching" on calibration.
-      const s = course(m.course) && findSlide(course(m.course), m.slide)
-      if (!s || s.pressed || m.name !== 'just_start') return
-      s.pressed = 'just_start'
-      if (s.quiz) Object.assign(s.quiz, { done: true, skipped: true })
-      s.replied = true
-      for (const q of s.questions) q.open = false
-      store.save(m.course, 'deck')
-      emit('just_start_teaching', m.course, { slide: s.id })
+      // "Just teach me" on a starting question. It stops the questions and keeps every answer so far:
+      // the ones on this page that they had filled in, and the ones on earlier pages.
+      const c = course(m.course)
+      const s = c && findSlide(c, m.slide)
+      if (!s || s.pressed || s.kind !== 'calibration' || s.quiz?.done || !['just_teach', 'just_start'].includes(m.name)) return
+      s.pressed = 'just_teach'
+      for (const q of s.questions) {
+        const a = m.answers?.[q.id]
+        const order = q.type === 'order' && Array.isArray(a?.order) ? a.order.map(String).filter((x) => q.items.includes(x)) : null
+        if (q.open && a && (Number.isInteger(a.choice_index) || a.text?.trim() || order)) {
+          q.attempts.push({ skipped: false, choice_index: Number.isInteger(a.choice_index) ? a.choice_index : null, choice: Number.isInteger(a.choice_index) ? (q.choices?.[a.choice_index] ?? null) : null, text: clip(a.text?.trim(), 4000) ?? '', ...(order ? { order } : {}), confidence: null, at: now() })
+        }
+        q.open = false
+      }
+      Object.assign(s.quiz, { done: true, stopped: true, answers: m.answers ?? s.quiz.answers })
+      s.replied = false
+      s.awaiting = false
+      c.chat.push({ id: `m${++seq}`, from: 'learner', kind: 'answer', slide: s.id, text: 'Just teach me.', at: now() })
+      store.save(c.meta.id, 'chat')
+      store.save(c.meta.id, 'deck')
+      const kept = c.deck.slides.filter((x) => x.kind === 'calibration').flatMap((x) => x.questions.filter((q) => q.attempts.length).map(answerOut))
+      emit('just_teach_me', c.meta.id, {
+        slide: s.id,
+        answers_so_far: kept,
+        how: 'They pressed "Just teach me". Ask no more starting questions. Plan from the answers kept here (none means start from the beginning). Reply on this slide starting "Got it. Here\'s the plan.", then create_course so the topics show. This course is explain-first from now on: save "Explain first: yes" in the notes.',
+      })
     },
     next(m) {
       // Next (or Skip, before an answer). Brings in the slide that is waiting, or asks Chiron for one.
       // Nothing else ever adds a slide to the stream.
+      // Slides only: the click says which slide it was made on (slide), because the learner may have
+      // gone back. A waiting slide opens from the slide it follows; `open` names that slide when the
+      // learner opened it from somewhere else ("New slide ready").
       const c = course(m.course)
-      const s = c && tail(c)
       if (!c) return
+      const lesson = tail(c)
+      const s = (slidesOnly && shown(c, m.slide)) || lesson
+      const opener = (slidesOnly && m.open && shown(c, m.open)) || s
+      const direct = opener === s
       let skipped = false
-      if (s) {
+      if (s && direct && isOpen(c, s)) {
         for (const q of s.questions) {
           if (q.open && !q.attempts.length && !s.quiz) {
             q.attempts.push({ skipped: true, choice_index: null, choice: null, text: '', confidence: null, at: now() })
@@ -795,13 +906,35 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
         s.awaiting = false
         store.save(c.meta.id, 'deck')
       }
-      const waiting = c.deck.slides.find((x) => x.shown === false)
+      if (s) stand(c, s.id)
+      const after = opener ? c.deck.slides[c.deck.slides.indexOf(opener) + 1] : null
+      const waiting = slidesOnly ? (after?.shown === false ? after : null) : c.deck.slides.find((x) => x.shown === false)
       if (waiting) {
-        reveal(c, waiting)
+        reveal(c, waiting, direct ? s : null) // opened from somewhere else: not a Next on the slide it follows
         quiet.push({ kind: 'clicked_next', from: s?.id, now_on: waiting.id, ...(skipped ? { skipped_without_answering: s.id } : {}) })
         return
       }
+      if (slidesOnly) {
+        if (!direct) return // that slide is already open
+        const back = backTo(c)
+        if (back && s.id === lesson.id) {
+          // A side trip with nothing more in it: back to the slide the lesson was left on. Nothing new is asked for.
+          Object.assign(c.deck, { live: back.id, at: back.id })
+          delete c.deck.back_to
+          store.save(c.meta.id, 'deck')
+          quiet.push({ kind: 'back_from_side_trip', from: s.id, now_on: back.id, ...(skipped ? { skipped_without_answering: s.id } : {}), note: 'They are back on the slide the lesson was left on. It is as they left it: an open question there is still open.' })
+          return
+        }
+        if (!isOpen(c, s)) return // an earlier slide: the page steps through those itself
+        if (back && s.id === back.id) {
+          // They carried on from where the lesson was left, without finishing the side trip.
+          Object.assign(c.deck, { live: back.id })
+          delete c.deck.back_to
+          store.save(c.meta.id, 'deck')
+        }
+      }
       c.meta.want_next = true
+      c.meta.next_from = s?.id ?? null
       store.save(c.meta.id, 'meta')
       const busy = tutor.thinking?.scope === c.meta.id
       if (busy && !skipped) return void (tutor.thinking.making = true) // already on its way
@@ -828,7 +961,8 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
     cards_send(m) {
       const c = course(m.course)
       const s = c && findSlide(c, m.slide)
-      if (!s?.cardset || s.id !== tail(c)?.id) return
+      if (!s?.cardset || !isOpen(c, s)) return
+      stand(c, s.id)
       const sent = []
       for (const k of s.cardset.cards) {
         if (!['open', 'fix'].includes(k.state)) continue
@@ -870,8 +1004,9 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       const newest = c ? tail(c) : null
       const typedOn = c && slidesOnly ? (shownSlides(c).find((x) => x.id === m.slide) ?? newest) : newest
       const bubble = !!c && slidesOnly && m.where === 'bubble'
-      const s = typedOn === newest && !bubble && m.as !== 'talk' ? newest : null // only here can it be an answer
+      const s = c && isOpen(c, typedOn) && !bubble && m.as !== 'talk' ? typedOn : null // only here can it be an answer
       if (c) c.meta.talk_at = { slide: typedOn?.id ?? null, bubble }
+      if (c && typedOn) stand(c, typedOn.id)
       const msg = { id: `m${++seq}`, from: 'learner', text, at: now(), ...(m.new_course ? { kind: 'request' } : {}), ...(typedOn ? { slide: typedOn.id } : {}), ...(bubble ? { where: 'bubble' } : {}), ...(m.quote ? { quote: clip(m.quote, 600), quote_slide: m.quote_slide ?? null } : {}) }
       if (!c) return // there is no chat on the home page
       const extra = {}
@@ -939,6 +1074,29 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       store.save(c.meta.id, 'deck')
       if (s.drill.done) drillDone(c, s)
     },
+    // The recognition game runs in its own frame and reports here: its place after every answer, and
+    // a plain-words report whenever the learner pauses, hits the limit or finishes. Chiron hears each new report.
+    recognize(m) {
+      const c = course(m.course)
+      const s = c && findSlide(c, m.slide)
+      if (!s?.recognize) return
+      stand(c, s.id)
+      if (m.state && typeof m.state === 'object' && JSON.stringify(m.state).length < 300000) s.recognize.state = m.state
+      if (m.kind === 'report' && typeof m.results === 'string') {
+        const text = m.results.slice(0, 6000)
+        const fresh = s.recognize.results !== text
+        Object.assign(s.recognize, { results: text, reported: true, done: !!m.done })
+        Object.assign(s, { awaiting: false })
+        if (fresh) {
+          s.replied = false
+          emit('recognize_report', c.meta.id, {
+            slide: s.id, title: s.recognize.deck.title, finished: !!m.done, paused: !!m.paused && !m.limit, at_limit: !!m.limit, results: text,
+            how: backTo(c) ? 'One or two sentences on what you saw (respond on this slide, making_next: false). They came back for this: their Next button takes them back to the lesson. Statuses come straight from the results.' : 'One or two sentences on what you saw (respond on this slide). Statuses come straight from the results: got it only where it says so, solid only where it says "right again on a later day". For a pair under "Mixed up", check their note against your tell. references/recognize.md.',
+          })
+        }
+      }
+      store.save(c.meta.id, 'deck')
+    },
     drill_stop(m) {
       const c = course(m.course)
       const s = c && findSlide(c, m.slide)
@@ -956,6 +1114,8 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       msg.picked = o.id
       const onCard = ['split', 'keep'].includes(o.id) && (findSlide(c, msg.slide)?.card || findSlide(c, msg.slide)?.cardset) // a choice about the card in front of them: nothing new is on its way
       if (!onCard) c.meta.want_next = true // they asked for something: whatever Chiron shows next lands without another click
+      if (!onCard) c.meta.next_from = shown(c, msg.slide)?.id ?? standingOn(c)?.id ?? null
+      stand(c, msg.slide)
       store.save(c.meta.id, 'chat')
       store.save(c.meta.id, 'meta')
       emit('offer_picked', c.meta.id, { picked: o.id, label: o.label, slide: msg.slide ?? null, how: onCard ? (o.id === 'split' ? 'respond on the card slide with split: two or three {front, back}, each back one of their points in their own words.' : 'respond on the card slide with verdict right: the card is added as they wrote it.') : ['skip', 'keep_going'].includes(o.id) ? 'Move on with no comment about it. Show the next slide.' : 'They are waiting for it. What you show next appears at once.' })
@@ -967,6 +1127,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       const i = c && ideaOf(c, m.idea)
       if (!i) return
       c.meta.want_next = true // what Chiron shows lands without another click
+      c.meta.next_from = tail(c)?.id ?? null
       store.save(c.meta.id, 'meta')
       emit('refresh_idea', c.meta.id, { idea: i.id, name: i.name, topic: i.topic, status: i.status, last_right: i.last_right, has_cards: i.cards.length > 0, how: 'They picked this idea on the home page to refresh it. Show one new question on it, or a quick drill if it is facts, names or sorting (references/drill.md), tagged with idea. No welcome and no lead-in. Right on the first try, or a finished drill, moves it back to Fresh by itself.' })
       if (tutor.thinking) tutor.thinking.making = true
@@ -984,10 +1145,12 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       if (s?.card && !s.card.added && !s.card.skipped) return
       const slide = makeSlide(c, { kind: 'card', topic: c.meta.current_topic ?? c.meta.topics[0]?.id, own: true })
       slide.created = now()
-      c.deck.slides.splice(c.deck.slides.findLastIndex((x) => x.shown !== false) + 1, 0, slide)
+      // Straight after the slide the lesson is on, and the lesson moves to it.
+      c.deck.slides.splice(s ? c.deck.slides.indexOf(s) + 1 : c.deck.slides.length, 0, slide)
       slide.shown = true
       slide.shown_at = now()
       slide.awaiting = true
+      if (slidesOnly) Object.assign(c.deck, { live: slide.id, at: slide.id })
       store.save(c.meta.id, 'deck')
     },
     card_front(m) {
@@ -1001,6 +1164,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       const c = course(m.course)
       const s = c && findSlide(c, m.slide)
       if (!s || !m.question?.trim()) return
+      stand(c, s.id)
       const n = (c.deck.pins.at(-1)?.n ?? 0) + 1
       const pin = { n, slide: s.id, x: m.x, y: m.y, vx: m.vx ?? null, vy: m.vy ?? null, part: clip(m.part, 60) ?? null }
       c.deck.pins.push(pin)
@@ -1178,6 +1342,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
   }
   function drillDone(c, s) {
     const d = s.drill
+    stand(c, s.id)
     s.awaiting = false
     s.replied = false
     if (['all_right', 'three_in_a_row'].includes(d.outcome)) ideaRight(c, s.idea)
@@ -1188,19 +1353,36 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       outcome: d.outcome,
       right: d.asked.filter((x) => x.right).length,
       asked: d.asked.map((x) => ({ situation: x.situation, they_said: x.yours, right: x.right })),
-      how: d.outcome === 'ten_without_three_in_a_row' ? 'Ten questions without three right in a row. One sentence on what you saw, then offer to explain it another way.' : 'One sentence about what you saw (respond on this slide), then on to the next idea. A drill can earn got_it, never solid.',
+      how: d.outcome === 'ten_without_three_in_a_row' ? 'Ten questions without three right in a row. One sentence on what you saw, then offer to explain it another way.' : backTo(c) ? 'One sentence about what you saw (respond on this slide, making_next: false). They came back for this drill: their Next button now takes them back to where the lesson was left, so show nothing new unless they ask. A drill can earn got_it, never solid.' : 'One sentence about what you saw (respond on this slide), then on to the next idea. A drill can earn got_it, never solid.',
     })
   }
   const TYPES = ['text', 'html', 'code', 'drawing']
   const SILENT = new Set(['sim_state', 'sim_event', 'view', 'ack'])
-  const ACTIONS = new Set(['cards_send', 'submit', 'chat', 'next', 'review', 'drill_answer', 'drill_stop', 'offer', 'pin', 'button', 'quiz_skip', 'show_on_slide', 'new_card'])
+  const ACTIONS = new Set(['recognize', 'cards_send', 'submit', 'chat', 'next', 'review', 'drill_answer', 'drill_stop', 'offer', 'pin', 'button', 'quiz_skip', 'show_on_slide', 'new_card'])
 
   // Change a slide that is already on the page. The earlier version is kept, so nothing is lost.
   function editSlide(c, s, changes) {
     s.history ??= []
     s.history.push({ at: now(), ...Object.fromEntries(Object.keys(changes).map((k) => [k, s[k] ?? null])) })
     if (s.history.length > 5) s.history.shift()
-    for (const [k, v] of Object.entries(changes)) s[k] = k === 'title' ? clip(v, 100) : k === 'name' ? clip(v, 22) : v
+    let moved_lesson = null
+    const { question, ...rest } = changes
+    if (question) {
+      // The new question is open and can be answered where it is. If the learner had gone back to
+      // this slide, the lesson comes here for it and remembers the slide it was left on.
+      s.history.at(-1).questions = s.questions
+      delete s.history.at(-1).question
+      s.questions = [makeQuestion(question, 0)]
+      Object.assign(s, { awaiting: true, replied: false })
+      delete s.passed
+      if (slidesOnly && !isOpen(c, s)) {
+        const was = tail(c)
+        if (!backTo(c) && was) c.deck.back_to = moved_lesson = was.id
+        else moved_lesson = backTo(c)?.id ?? null
+        Object.assign(c.deck, { live: s.id, at: s.id })
+      }
+    }
+    for (const [k, v] of Object.entries(rest)) s[k] = k === 'title' ? clip(v, 100) : k === 'name' ? clip(v, 22) : v
     if (changes.visual) {
       s.sim_fails = (s.sim_fails ?? 0) + (s.sim_failed ? 1 : 0)
       delete s.sim_failed
@@ -1209,6 +1391,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
     s.edited = now()
     store.save(c.meta.id, 'deck')
     changed()
+    return { moved_lesson }
   }
 
   const api = {
@@ -1285,6 +1468,17 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
     createPath,
     updateMap,
     showSlide,
+    // The game page for one recognize slide, with its deck and the learner's saved place in it.
+    recognizePage(courseId, slideId) {
+      const c = store.courses.get(courseId)
+      const s = c?.deck.slides.find((x) => x.id === slideId && x.shown !== false)
+      return s?.recognize ? recognizePageHtml(s.recognize.deck, `${courseId}/${slideId}`, s.recognize.state) : null
+    },
+    placeFor,
+    isOpen,
+    backTo,
+    standingOn,
+    shown,
     respond,
     commitPending,
     tail,
@@ -1300,7 +1494,7 @@ export function createStudio(store, { log = () => {}, layout = 'stream' } = {}) 
       if (c) {
         dropPending(c) // a typed message Chiron answered with say was not an answer
         const on = findSlide(c, m.slide)
-        if (on && on.id === tail(c)?.id && typeof msg.expects_answer === 'boolean') on.awaiting = msg.expects_answer
+        if (on && isOpen(c, on) && typeof msg.expects_answer === 'boolean') on.awaiting = msg.expects_answer
         delete m.expects_answer
         store.save(c.meta.id, 'deck')
         c.chat.push(m)

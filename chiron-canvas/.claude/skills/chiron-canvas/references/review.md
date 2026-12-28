@@ -6,6 +6,8 @@ Every two or three concepts, ask a question from an earlier topic without announ
 
 - Pick `learning` and `refresh` concepts first, then skipped ones, then whatever hasn't come up in a while. Topics whose cards were just rated Again or Hard in review belong here too.
 - Never repeat a question. Use a new example, case or angle each time.
+- **Sometimes make them choose between the old idea and the new one,** in a case where either could seem to fit. Make sure the right answer isn't the same one as last time.
+- **A right answer that came slowly or with hedging is not a clean one.** Bring that idea back sooner.
 - A right answer, without help, moves `got_it` to `solid` only if `today` on the event is a later date than the day it reached `got_it` (the date is in the concept's Note). On the same day it's good practice and the status stays `got_it`. A real miss drops it to `refresh`, after the misread check in `references/stuck.md`.
 - List any flashcard that would answer it in `hides_cards`.
 
@@ -37,6 +39,8 @@ On callbacks and quizzes, set `confidence: true` on the question. It's always op
 Mention a pattern only when it helps, and record it in the learner file: "You've been sure and wrong on a few of these, so it's worth slowing down."
 
 ## End of a topic
+
+In an explain-first course the quiz is an offer, in one line with two buttons. If they say no, skip to step 2 and leave the topic at `got_it`.
 
 1. **A quiz** (`kind: "quiz"`), which the app shows as its own page, listed after the topic's slides as "Quiz": four or five questions on this topic's concepts, plus one from an earlier topic if there is one. One question can cover two concepts, and solid ones don't need asking. Make one of them hard. Match the form to the type: a principle gets a case, a procedure gets a problem. At least one question is a written answer. On the choice questions that matter most, ask "Why?" too. It carries only the questions, and an optional short intro in `text`. The learner can leave it to look at any slide and come back with their answers kept. That's fine.
    - Prepare the whole quiz in one `show_slide`. Where you can, give a question an `easier` and a `harder` version, and a key if the app can check it: the app then picks each question's version from how the one before went. The page only ever holds the questions shown so far, and all the answers come back together as `quiz_submitted`, each with its `level`. Until then: no hints and no feedback. The message box is hidden while the quiz is open.

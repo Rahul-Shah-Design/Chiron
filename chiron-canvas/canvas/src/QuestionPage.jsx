@@ -1,4 +1,5 @@
-// A question page: a quiz, or "Where to start". It takes over the middle of the app and shows one
+// A question page: a quiz, or the starting questions ("Before we start", then "Where you're at").
+// It takes over the middle of the app and shows one
 // question at a time. Every question is already here, so Next is instant. Answers go to Chiron
 // together when the learner clicks Finish. They can leave, look at any slide, and come back.
 import { useEffect, useRef, useState } from 'react'
@@ -6,7 +7,7 @@ import { Rich } from './bits.jsx'
 import { OrderList, srcDoc, READING, useWaitWords } from './parts.jsx'
 
 const filled = (v) => v && (v.choice_index != null || v.text?.trim() || v.order)
-const show = (a) => (a.skipped ? 'Skipped' : a.order ? a.order.join(' → ') : [a.choice, a.text].filter(Boolean).join('. '))
+const show = (a) => (a.not_sure ? 'Not sure' : a.skipped ? 'Skipped' : a.order ? a.order.join(' → ') : [a.choice, a.text].filter(Boolean).join('. '))
 
 export default function QuestionPage({ course, slide, send, connected, waiting, onClose, onFinished }) {
   const quiz = slide.quiz
@@ -17,7 +18,8 @@ export default function QuestionPage({ course, slide, send, connected, waiting, 
   const heading = useRef(null)
   const n = quiz.total ?? slide.questions.length
   const q = slide.questions[Math.min(index, slide.questions.length - 1)]
-  const name = slide.kind === 'quiz' ? 'Quiz' : 'Where to start'
+  const starting = slide.kind === 'calibration'
+  const name = !starting ? 'Quiz' : slide.opening ? 'Before we start' : 'Where you’re at'
   const save = (i, a) => send({ type: 'quiz_progress', course: course.id, slide: slide.id, index: i, answers: a })
   const latest = useRef({ index, answers })
   latest.current = { index, answers }
@@ -33,10 +35,25 @@ export default function QuestionPage({ course, slide, send, connected, waiting, 
       <article className="qpage done" aria-label={`${name}, finished`}>
         <header>
           <h1>{name}</h1>
-          <span className="qcount">{quiz.skipped ? 'Skipped' : 'Finished'}</span>
+          <span className="qcount">{quiz.skipped ? 'Skipped' : quiz.stopped ? 'Stopped' : 'Finished'}</span>
         </header>
         {quiz.skipped ? (
           <p>You skipped this one. Nothing was sent.</p>
+        ) : quiz.stopped ? (
+          <>
+            <p>You asked to just be taught, so the questions stop here.{slide.questions.some((x) => x.attempts.length) ? ' What you had answered is kept:' : ''}</p>
+            <ol className="qresults">
+              {slide.questions.filter((x) => x.attempts.length).map((x) => (
+                <li key={x.id}>
+                  <Rich text={x.prompt} as="p" />
+                  <p className="yours"><span className="who">You: </span>{show(x.attempts.at(-1))}</p>
+                </li>
+              ))}
+            </ol>
+            <p className="fine" role="status">
+              {waiting ? (onClose ? <><span className="dots3" aria-hidden="true"><i /><i /><i /></span> {wait.text}</> : null) : slide.replied ? (onClose ? 'Chiron’s plan is in the lesson, right under this.' : 'Chiron’s plan is below.') : connected ? 'Sent to Chiron.' : 'Saved. It will be sent when Chiron is connected.'}
+            </p>
+          </>
         ) : (
           <>
             {marked.length > 0 && <p className="qsum">{marked.filter((x) => x.result === 'right').length} of {marked.length} right{marked.length < slide.questions.length ? ', plus the ones Chiron reads itself' : ''}.</p>}
@@ -90,12 +107,13 @@ export default function QuestionPage({ course, slide, send, connected, waiting, 
     >
       <header>
         <h1>{name}</h1>
-        <span className="qcount" aria-live="polite">{index + 1} of {n}</span>
+        {n > 1 && <span className="qcount" aria-live="polite">{index + 1} of {n}</span>}
         {onClose && <button type="button" className="linkish push" onClick={onClose}>Back to the lesson</button>}
       </header>
       <div className={`qbody${pic ? ' with-pic' : ''}`}>
         {pic && <figure className="qpic"><iframe sandbox="" srcDoc={srcDoc(q.visual.svg)} title={q.visual.alt} tabIndex={-1} /></figure>}
         <div className="qmain">
+          {starting && index === 0 && slide.text && <div className="qintro first"><span className="reply-who">Chiron</span><Rich text={slide.text} /></div>}
           <fieldset>
             <legend className="prompt" tabIndex={-1} ref={heading}>
               {q.label && <span className="kicker">{q.label}</span>}
@@ -120,17 +138,17 @@ export default function QuestionPage({ course, slide, send, connected, waiting, 
           ) : (
             <button type="button" className="linkish why" onClick={() => setWhy({ ...why, [q.id]: true })}>Say why (optional)</button>
           ))}
-          {index === 0 && slide.text && <div className="qintro"><span className="reply-who">Chiron</span><Rich text={slide.text} /></div>}
+          {!starting && index === 0 && slide.text && <div className="qintro"><span className="reply-who">Chiron</span><Rich text={slide.text} /></div>}
         </div>
       </div>
       <div className="qnav">
-        <button type="button" className="quiet" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>
-        <button type="submit" className="primary" disabled={sent}>{sent ? 'Sent' : last ? 'Finish' : filled(v) || q.type === 'order' ? 'Next' : 'Skip'}</button>
-        <button type="button" className="linkish push" disabled={sent} onClick={() => send(slide.kind === 'quiz' ? { type: 'quiz_skip', course: course.id, slide: slide.id } : { type: 'button', course: course.id, slide: slide.id, name: 'just_start' })}>
-          {slide.kind === 'quiz' ? 'Skip the quiz' : 'Just start teaching'}
+        {n > 1 && <button type="button" className="quiet" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>}
+        <button type="submit" className="primary" disabled={sent}>{sent ? 'Sent' : starting ? (filled(v) || q.type === 'order' ? (n === 1 ? 'Send' : last ? 'Finish' : 'Next') : 'Not sure') : last ? 'Finish' : filled(v) || q.type === 'order' ? 'Next' : 'Skip'}</button>
+        <button type="button" className="linkish push" disabled={sent} onClick={() => { send(slide.kind === 'quiz' ? { type: 'quiz_skip', course: course.id, slide: slide.id } : { type: 'button', course: course.id, slide: slide.id, name: 'just_teach', answers }); if (starting) onFinished() }}>
+          {slide.kind === 'quiz' ? 'Skip the quiz' : 'Just teach me'}
         </button>
       </div>
-      <p className="fine">{slide.kind === 'quiz' ? 'No hints until you finish. ' : 'Skip anything. This is only to see where to start. '}You can leave and come back, and your answers stay.{!connected && ' Chiron isn’t connected, so they’ll be sent when it is.'}</p>
+      <p className="fine">{slide.kind === 'quiz' ? 'No hints until you finish. ' : '“Not sure” is a fine answer. This is only to see where you’re at. '}You can leave and come back, and your answers stay.{!connected && ' Chiron isn’t connected, so they’ll be sent when it is.'}</p>
     </form>
   )
 }

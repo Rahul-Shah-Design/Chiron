@@ -10,7 +10,8 @@
 | `make` | One step of their project | `SKILL.md` has how the project runs |
 | `card` | Flashcards for them to write | `cards` for two to four on one slide, each with its own box; or `card_front` and `card_about` for a single card. `SKILL.md` has the rules |
 | `drill` | A quick drill: five questions the app marks itself | `references/drill.md` |
-| `calibration` | "Where to start": three questions that climb, on their own page | Only at the start of a course, before its topics are planned. `references/start.md` |
+| `recognize` | The game for telling things apart by sight, by ear or as an exact match. It takes over the middle of the app | Give only `recognize`, the deck. `references/recognize.md` |
+| `calibration` | The starting questions, on their own pages: one open question ("Before we start", `opening: true`), then two or three fitted to the answer ("Where you're at") | Only at the start of a course, before its topics are planned. `references/start.md` |
 | `quiz` | Four or five questions, on their own page | End of a topic, or the exam. `references/review.md` |
 | `conversation` | Sets a scene, then you and the learner take turns under it | Roleplay, teach-back. The `situation` design fits. Your turns are `say` |
 
@@ -18,7 +19,7 @@ Give every slide a `name` of two or three words. It shows in the slide list unde
 
 **The app lays the slide out.** With a picture: the picture on the left, a little wider than the text, and the text and question on the right, about 340 pixels tall, so there's room to talk under it. A wide diagram (`wide: true`, or drawn 2:1 or wider) fills the whole width with the text and question below. A slide never scrolls inside itself: it grows, so keep it short.
 
-**A question page** (quiz, calibration) shows one question at a time with a count, such as "1 of 3." A question's own `visual` fills the left half of the page, so make its labels readable (see Pictures). `text` is your short intro, shown under the first question. Answers come together when they click Finish.
+**A question page** (quiz, calibration) shows one question at a time with a count, such as "1 of 3." A question's own `visual` fills the left half of the page, so make its labels readable (see Pictures). `text` is your short intro, shown with the first question. Answers come together when they click Finish.
 
 ## Slides that are only text
 
@@ -119,6 +120,49 @@ A sim on a new slide always starts at its default settings. A reopened slide sho
 - `takeaway` `append` saves words of theirs that would fit, quietly, during the course. `add_page` adds a web page or code they asked for. You can't make a drawing: that's theirs.
 - Words are theirs. If their piece is wrong or missing something, say so with `respond` and `retry: true`, and add it once they've fixed it.
 - They can edit it any time, and `since_last` tells you when they did. Before `update_page` on a page they've edited, ask, then pass `learner_agreed: true`.
+
+## A photo or a drawing?
+
+Decide by what the learner has to do with the picture.
+
+| They need to | Use | Why |
+| --- | --- | --- |
+| **Recognize a real thing by sight:** a bird, a rock, a rash, a building style, a painting, a tool, a knot | A photo | Recognition is learned from real instances, with their real variety and clutter |
+| **Understand how something works or fits together:** a process, a structure, a relationship, a cross-section, anything invisible, tiny, huge or idealized | A drawing | A drawing shows only what matters and can show what no camera can |
+| **Both:** know what it looks like and where to look | A photo first, then a simple drawing that points out the marks | The photo is the thing; the drawing is the guide to it |
+
+- A field guide would use a photo. A textbook figure would be a drawing. Ask which one this slide is.
+- **Never a photo as decoration.** If they could answer the slide's question without looking at it, leave it out.
+- **For recognition, one photo is not enough.** Show the thing more than once across the topic: different angles, light, sex or age. Then put it beside its near-miss, the thing people confuse it with.
+- **Photos make the best sorting drills** for anything learned by sight. Each drill question takes a `photo` (a picture id) and `photo_alt`, with the same short situation: "Which bird is this?" Use a different photo for every question and spare, never one they've already seen with its name.
+- No photo of a real, named private person. Don't use a photo where a drawing would be kinder: wounds, surgery, anything graphic gets a drawing unless they asked to see the real thing.
+
+### Which source
+
+Pick by subject, the most specific source first. `find_images` takes the id in the first column.
+
+| Subject | `source` | Search with | How far to trust the label |
+| --- | --- | --- | --- |
+| Anything alive: birds, insects, plants, fungi, fish | `inaturalist` | The species, by scientific name if you know it | High: confirmed identifications. Still check for an odd individual or two species in one frame |
+| Space, spaceflight, aeronautics, Earth from orbit | `nasa` | The object or mission by name | High: NASA's captions. Many are false color, composites or artist's concepts: say so on the slide |
+| Art and historical objects, up to the early 1900s | `met` | The artist, the work or the kind of object | High for what it is. The search is loose: check the title and maker |
+| Everything else: places, buildings, vehicles, tools, food, rocks, historical photos, old anatomy plates | `commons` | Two or three plain words | Low: unchecked labels, and similar names bring the wrong thing |
+| Still nothing good | `openverse` | Two or three plain words | Low. It needs a key the learner may not have added: if it says so, move on |
+
+- **There is no source for clinical or medical images, and that is on purpose.** For anatomy, draw it, or use a public-domain plate from `commons` when the plate is clearly what you need. Never a radiograph, scan, rash or wound photo from a general source: you can't verify what it shows.
+- If a search says a source is limiting requests, try the next source down, or draw it. Don't retry in a loop.
+
+### Getting a photo
+
+1. `find_images` with a `query` and a `source` from the table.
+2. **Look at every candidate.** They come back as pictures. Choose one only if it clearly shows what the slide needs: the right subject, the right sex, life stage or view, sharp, close enough, not confusingly cluttered. Where the table says trust is low, go by your eyes and the title, not the label.
+3. Use it: `visual: {type: "photo", image: "<id>", alt}`. The `alt` says what it shows for someone who can't see it, and never gives away an answer. The app adds the credit and license.
+4. If none is good enough, search once more with other words or the next source down. If that fails too, draw it, and don't mention the search.
+
+- Find photos while making the slide ahead, as a draft. A search takes a few seconds.
+- The slide-builder can't search for photos. Find the photo yourself and give it the picture's id.
+- You can only use pictures that `find_images` returned. Never a web address of your own.
+- If you aren't sure a photo shows what its label says, don't use it. A wrong photo teaches the wrong thing with total confidence.
 
 **`idea`.** Tag any question, drill or card slide with the id of the saved idea it is about. The home page's "what's fading" is kept up to date from it.
 

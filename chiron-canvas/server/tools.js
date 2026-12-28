@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { STATUSES, KINDS, DESIGNS, today, localTime } from './studio.js'
 import { checkDrill } from './drill.js'
+import { prepareDeck } from './recognize.js'
+import { REGISTRY, SOURCES } from './sources/index.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const readJSON = (f) => JSON.parse(fs.readFileSync(path.join(here, '..', 'canvas', 'src', f), 'utf8'))
@@ -163,12 +165,13 @@ export const toolDefs = [
   {
     name: 'show_slide',
     description: `Make the next slide. Slides and conversation are one stream: a slide lands, you and the learner talk right under it, and Next brings in the next slide below. A slide teaches something new and gets a name in the slide list. A slide is never overwritten, and it joins the stream only when the learner clicks Next (the result tells you whether it is showing or waiting).
+Where it goes: in the stream, always the end. In slides only, straight after the slide the learner last did something on, in that slide's topic, so a learner who went back to an earlier slide and asked for a drill gets it right there, and their Next opens it. The result tells you which slide it follows. Pass after to place it somewhere else.
 name: two or three words for the slide list, e.g. "Under the ice". Always give one.
-kind: explain (one idea, with or without a question), try (a sim or interactive; it takes over the middle of the app), question (one question), make (one step of their project), conversation (sets a scene for a roleplay or teach-back that then happens in the stream), drill (a quick drill of five questions the app marks itself: give drill; see its description), card (the learner writes a flashcard: give card_front, a question that asks why, how or what's different; the back starts empty and is always their words), calibration and quiz (a question page, see below).
+kind: recognize (the game for telling things apart by sight, by ear or as an exact match: see recognize), explain (one idea, with or without a question), try (a sim or interactive; it takes over the middle of the app), question (one question), make (one step of their project), conversation (sets a scene for a roleplay or teach-back that then happens in the stream), drill (a quick drill of five questions the app marks itself: give drill; see its description), card (the learner writes a flashcard: give card_front, a question that asks why, how or what's different; the back starts empty and is always their words), calibration and quiz (a question page, see below).
 A slide has a picture (visual) or one of the five text designs (design). Never both, and never bare text: if it fits neither, say it in a reply instead.
 text: with a picture, a few lines beside it, one idea. Color in place of bold: write {orange:magma} to color a key term, using the color that thing has in the picture. Colors: ${colors}. Use those fills in your SVG so the words match the picture.
 questions: at most one on a slide. It sits under a thin line. Choices are buttons; everything else the learner types in the one message box, and you work out whether what they typed is an answer. The app shuffles answer choices, so never refer to a choice by its position.
-Question pages: calibration ("Where to start", two or three questions) and quiz (four or five) take over the middle of the app and show one question at a time with a count. Answers come to you together when the learner clicks Finish. No hints until then. text is your short intro, shown under the first question. A quiz is always its own page, added after the slides it covers, and never replaces a slide. The single question on a teaching slide is not a quiz.
+Question pages: calibration (the starting questions, one to three) and quiz (four or five) take over the middle of the app and show one question at a time with a count. Answers come to you together when the learner clicks Finish. No hints until then. text is your short intro, shown as your words above the first question. Calibration: opening: true is the one open question, headed "Before we start"; without it the page is headed "Where you're at". The app adds a "Just teach me" button to every calibration question and shows "Not sure" in place of Skip; an answer left empty arrives as not_sure. A quiz is always its own page, added after the slides it covers, and never replaces a slide. The single question on a teaching slide is not a quiz.
 Hands-on: a frames visual (steps, compare, switch, slider), an order question, a point question, an interactive from the catalog, or, when the idea is continuous change that none of those can show, a custom sim you write (visual type "sim"; read references/sims.md first).
 The queue: draft: true saves a slide without showing it, so the work is done before the learner answers. Tag it with queue_for {after, on} to say which answer to slide "after" it is meant for: on "right", "wrong" or "any", with level "harder" for after two right in a row. Nothing is ever shown by itself. When the answer arrives, the event tells you which draft fits; you respond to what they wrote, then show that draft with from_draft, changing any fields their answer calls for. Showing one retires the others prepared for the same answer. drop_drafts throws drafts away, and clear_queue throws them all away.
 hides_cards: ids of flashcards that would answer this slide's question.
@@ -178,7 +181,9 @@ ${catalogLines}`,
       type: 'object',
       properties: {
         course: COURSE,
-        topic: { type: 'string', description: 'Topic id. Defaults to the course\'s current topic.' },
+        topic: { type: 'string', description: 'Topic id. Defaults to the topic of the slide it follows.' },
+        opening: { type: 'boolean', description: 'Calibration only. true for the one open question that comes first ("Before we start").' },
+        after: { type: 'string', description: 'Slides only. Id of the slide this one follows. Leave it out to follow the slide the learner last did something on (every event names it in where.learner_is_on). Set it to where.lesson_is_on.slide, or where.side_trip.left_the_lesson_at.slide, to carry the lesson on from where it is while the learner looks at an earlier slide.' },
         kind: { type: 'string', enum: KINDS },
         name: { type: 'string', description: 'Two or three words for the slide list.' },
         label: { type: 'string', description: 'Small label above the question, e.g. "Quick one from earlier".' },
@@ -188,6 +193,10 @@ ${catalogLines}`,
         design: DESIGN,
         wide: { type: 'boolean', description: 'The picture fills the whole width, with the text and question below it.' },
         drill: DRILL_IN,
+        recognize: {
+          type: 'object',
+          description: 'For kind recognize: the game for learning to tell things apart by sight, by ear or as an exact match (references/recognize.md). The app runs the whole game in the middle of the page and sends you recognize_report when the learner pauses, hits about 60 questions or finishes. You supply only the deck: {title, kind: "sight" or "exact", prompt, known: [ids they already know], explain_first, groups: [[id, id], [id], ...] in the order they come in (the first group is two; never more than two in a group), items: [{id, name, like (an earlier item it resembles), photos: [picture ids from find_images; the first one or two are shown with the name, the rest are new examples], labeled: 1 or 2, spots: {pictureId: [x, y]} (where the telling difference shows on a labeled photo, 0 to 1), photo_notes: {pictureId: "A female"}, fact (one line shown at the end), beeps (dots and dashes, for Morse-like sounds), show}], pairs: [{a, b, tell: "the one difference that settles it", a_is, b_is}]}. The slide holds nothing else.',
+        },
         card_front: { type: 'string', description: 'For kind card: the question on the front.' },
         card_about: { type: 'string', description: 'For kind card: id of the slide that taught the idea, at least one slide back.' },
         idea: { type: 'string', description: 'The id of the saved idea (save_notes ideas) this slide checks or makes a card for. A right answer on the first try, or a finished drill, marks the idea as last right now. A card made here joins the idea.' },
@@ -205,11 +214,18 @@ ${catalogLines}`,
     },
   },
   {
+    name: 'find_images',
+    description:
+      'Find real photos for a slide. Returns up to six candidates, each with an id, title, credit and license, and the pictures themselves for you to look at. LOOK at them: pick one only if it clearly shows what you need (right subject, sharp, uncluttered, the right sex or life stage or view), then use it as a visual: {type: "photo", image: "<id>", alt}. If none is good enough, search again with other words or another source, or draw it. Only openly licensed pictures are offered, and the app shows the credit. Choose the source by subject, the most specific one first:\n' +
+      REGISTRY.map((s) => `- "${s.id}" (${s.name}). ${s.covers} Search with: ${s.query} Trust: ${s.trust}${s.key ? ' Needs a key the learner may not have added: if it says so, use another source.' : ''}`).join('\n'),
+    inputSchema: { type: 'object', properties: { query: { type: 'string' }, source: { type: 'string', enum: SOURCES }, count: { type: 'integer', description: 'How many candidates, up to 12. Leave it out for a slide (six). Ask for 12 when choosing photos for a recognize slide, which needs many new examples of each thing.' } }, required: ['query', 'source'] },
+  },
+  {
     name: 'edit_slide',
-    description: 'Change a slide that is already on the page, in place. The learner sees it change where it is: no new slide, no Next. Use it to fix a sim that did not load (sim_failed), to correct a mistake on a slide, and when the learner asks for a change to what they are looking at ("make it bigger", "add the gas pedal", "that label is wrong"). Send only what changes: title, name, text, visual or design. It cannot change a question, an answer, a quiz, a drill or a flashcard, and it is not for teaching something new: a new idea is a new slide. The earlier version is kept. Say in one line what you changed (say or respond).',
+    description: 'Change a slide that is already on the page, in place. The learner sees it change where it is: no new slide, no Next. It works on any slide they have seen, including an earlier one they went back to (where.learner_is_on in every event). Use it to fix a sim that did not load (sim_failed), to correct a mistake on a slide, and when the learner asks for a change to what they are looking at ("make it bigger", "add the gas pedal", "that label is wrong"). Send only what changes: title, name, text, visual, design or question. question puts one question on a slide that has none, or replaces a question nobody has answered yet (a wrong or unclear one, or when the learner asks to be asked something about what they are looking at). It cannot change a question they have answered or skipped, an answer, a quiz, a drill or a flashcard: what the learner did is never changed. It is not for teaching something new, and not for a quiz or a question about earlier material: those are new slides. The earlier version is kept. Say in one line what you changed (say or respond).',
     inputSchema: {
       type: 'object',
-      properties: { course: COURSE, slide: { type: 'string' }, title: { type: 'string' }, name: { type: 'string' }, text: { type: 'string' }, visual: { type: 'object', description: 'Same shapes as show_slide.' }, design: { type: 'object', description: 'Same shapes as show_slide. Only for a slide that already has a design.' } },
+      properties: { course: COURSE, slide: { type: 'string' }, title: { type: 'string' }, name: { type: 'string' }, text: { type: 'string' }, visual: { type: 'object', description: 'Same shapes as show_slide.' }, design: { type: 'object', description: 'Same shapes as show_slide. Only for a slide that already has a design.' }, question: { type: 'object', description: 'One question, the same shape as an item of show_slide questions. Only where the slide has no question or its question has not been answered.' } },
       required: ['course', 'slide'],
     },
   },
@@ -342,6 +358,7 @@ function checkSim(v) {
 // Flashcards: one thing each. Kept in one place.
 export const CARD = { front_words: 25, fewest: 2, most: 4, split_most: 3, own_words: 0.7 }
 const words = (x) => (typeof x === 'string' ? x.replace(/\{[a-z]+:([^{}]+)\}/g, '$1').split(/\s+/).filter(Boolean).length : Array.isArray(x) ? x.reduce((n, y) => n + words(y), 0) : x && typeof x === 'object' ? Object.entries(x).reduce((n, [k, y]) => n + (['type', 'color'].includes(k) ? 0 : words(y)), 0) : 0)
+let imagesRef = null // the app's photo store, set when the tools first run
 // One picture, sim or hands-on piece. Used when a slide is made and when one is changed in place.
 function checkVisual(v) {
   if (v.type === 'sim') return checkSim(v)
@@ -353,6 +370,10 @@ function checkVisual(v) {
   }
   if (v.type === 'svg' && (!v.svg?.includes('<svg') || !/viewBox\s*=/.test(v.svg) || !v.alt?.trim())) return 'An svg visual needs svg (with a viewBox) and alt.'
   if (v.type === 'svg' && v.svg.length > 200_000) return 'That SVG is over 200 KB. Simplify it.'
+  if (v.type === 'photo') {
+    if (!v.image || !imagesRef?.get(v.image)) return 'A photo visual needs image: the id of a picture from find_images. Call find_images first and look at the candidates.'
+    if (!v.alt?.trim()) return 'A photo needs alt: what it shows, for someone who can\'t see it.'
+  }
   if (v.type === 'interactive' && !catalog[v.name]) return `No interactive "${v.name}". Catalog: ${Object.keys(catalog).join(', ')}.`
   return null
 }
@@ -396,8 +417,25 @@ function slideOut(s) {
   }
 }
 
+// A photo visual names a picture from find_images. Fill in its file and credit from the app's store.
+function fillPhoto(v) {
+  if (v?.type !== 'photo') return
+  const { file, credit, license, page, source, title } = imagesRef.get(v.image)
+  Object.assign(v, { file, credit, license, page, source, title })
+}
+
+// One question's own rules, wherever it is used: on a new slide or added to one already showing.
+function checkQuestion(q, hasPicture) {
+  if (q.correct != null && !(q.choices ?? []).includes(q.correct)) return `correct must be the exact text of one of the choices. Got "${q.correct}".`
+  if (q.type === 'point' && (!q.target || !hasPicture)) return 'A point question needs a target and a picture on the slide.'
+  if (q.type === 'order' && !(q.items?.length >= 2)) return 'An order question needs items, in the right order.'
+  for (const k of Object.keys(q.feedback ?? {})) if (!['right', 'wrong', ...(q.choices ?? [])].includes(k)) return `feedback key "${k}" is not "right", "wrong" or one of the choices.`
+  return null
+}
+
 export async function runTool(studio, name, a = {}) {
   const { store } = studio
+  imagesRef = studio.images ?? null
   switch (name) {
     case 'open_course': {
       const c = studio.need(a.course)
@@ -447,15 +485,37 @@ export async function runTool(studio, name, a = {}) {
     case 'show_slide': {
       let cardNote = null
       const c = studio.need(a.course)
+      // Slides only: the slide this one follows. In the stream a new slide always goes at the end.
+      const follows = a.after && studio.layout === 'slides' ? studio.findSlide(c, a.after) : null
+      if (a.after && studio.layout === 'slides' && !follows) return fail(`after: no slide "${a.after}" in this course.`)
+      if (a.after && a.draft) return fail('after is for a slide you are showing. A draft is placed when you show it with from_draft.')
+      // The slides that will come before it, for the rules about what came before.
+      const upTo = (topic) => c.deck.slides.slice(0, studio.placeFor(c, { topic }, follows).index)
       if (!a.from_draft) {
         if (!KINDS.includes(a.kind)) return fail(`kind must be one of: ${KINDS.join(', ')}.`)
-        a.topic = a.topic ?? c.meta.current_topic
+        a.topic = a.topic ?? (studio.layout === 'slides' && !a.draft ? (follows ?? studio.standingOn(c))?.topic : null) ?? c.meta.current_topic
         // A course that isn't planned yet has no topics: only the starting questions may be shown, and they join the first topic later.
         if (!c.meta.topics.length && !['calibration', 'question'].includes(a.kind)) return fail('This course has no topics yet. Show the starting questions (kind calibration), then plan it with create_course and course set to this id.')
         if (c.meta.topics.length && !c.meta.topics.some((t) => t.id === a.topic)) return fail(`No topic "${a.topic}". Topics: ${c.meta.topics.map((t) => t.id).join(', ')}.`)
         const page = a.kind === 'quiz' || a.kind === 'calibration'
         const n = a.questions?.length ?? 0
+        if (a.kind === 'recognize') {
+          if (n || a.visual || a.design || a.text) return fail('A recognize slide holds only the game. Leave out text, questions and pictures.')
+          const r = prepareDeck(a.recognize, (id) => { const im = imagesRef?.get(id); return im?.file ? im : null })
+          if (r.problems) return fail(r.problems.join(' '))
+          a.recognize = r.deck
+          a.name = a.name ?? r.deck.title
+          if (r.warnings.length) cardNote = `${r.warnings.join(' ')} Find more photos before the next round if you can.`
+        } else if (a.recognize) return fail('recognize is only for kind recognize.')
         if (a.kind === 'drill') {
+          // A drill question can show a photo: photo is a picture id from find_images.
+          for (const q of [...(a.drill?.questions ?? []), ...(a.drill?.spares ?? []), ...(a.drill?.questions ?? []).map((x) => x.again).filter(Boolean)]) {
+            if (q.photo === undefined) continue
+            const img = typeof q.photo === 'string' && imagesRef?.get(q.photo)
+            if (!img) return fail(`Drill photo "${q.photo}" isn't a picture from find_images.`)
+            if (!q.photo_alt?.trim()) return fail('A drill photo needs photo_alt: what it shows for someone who can\'t see it, without naming the answer.')
+            q.photo = { file: img.file, credit: img.credit, license: img.license, page: img.page, alt: q.photo_alt }
+          }
           const bad = checkDrill(a.drill)
           if (bad) return fail(bad)
           if (n || a.visual || a.design) return fail('A drill slide holds only the drill.')
@@ -467,19 +527,21 @@ export async function runTool(studio, name, a = {}) {
           if (a.card_about && !studio.findSlide(c, a.card_about)) return fail(`card_about: no slide "${a.card_about}".`)
           const long = fronts.find((f) => words(f) > CARD.front_words)
           if (long) return fail(`"${long.slice(0, 60)}…" has ${words(long)} words. One card asks one thing: keep each front to ${CARD.front_words} words or fewer, or make two cards.`)
-          const before = c.deck.slides.at(-1)
+          const before = upTo(a.topic).at(-1)
           if (before && (before.cardset || (before.card && !before.card.own))) return fail('That would be two flashcard slides in a row. Put the cards for one idea on one slide (cards), and teach something before the next set.')
           const backs = c.cards.map((k) => k.back).filter((b) => b && b.trim().length >= 4 && b.trim().length <= 60)
           const gives = fronts.map((f) => backs.find((b) => f.toLowerCase().includes(b.trim().toLowerCase().replace(/[.!?]+$/, '')))).find(Boolean)
           if (gives) cardNote = `Check these fronts: one contains "${gives.trim()}", which is the back of another card. A front must not give away another card's answer, in this set or any other.`
         } else {
           if (!a.name?.trim() && !a.title?.trim() && a.kind !== 'quiz') return fail('Give the slide a name: two or three words for the slide list.')
-          if (page && (n < 2 || a.visual || a.design)) return fail('A question page has only its questions (two or three for calibration, four or five for a quiz) and an optional short intro in text.')
-          if (a.kind === 'calibration' && n > 3) return fail('Calibration asks two or three questions.')
+          if (page && (n < (a.kind === 'calibration' ? 1 : 2) || a.visual || a.design)) return fail('A question page has only its questions (one to three for calibration, four or five for a quiz) and an optional short intro in text.')
+          if (a.kind === 'calibration' && n > 3) return fail('Calibration asks at most three questions on a page.')
+          if (a.kind === 'calibration' && a.opening && (n !== 1 || a.questions[0].choices || a.questions[0].items)) return fail('The opening page ("Before we start") is one open question, typed: what they already know and what they want to be able to do.')
+          if (a.kind === 'calibration' && a.questions.some((q) => q.easier || q.harder)) return fail('Starting questions have one version each. Fit them to what the learner wrote instead.')
           if (!page && n > 1) return fail('A slide has at most one question. Several questions together are a quiz or calibration page.')
           if (['question', 'make'].includes(a.kind) && n !== 1) return fail(`A ${a.kind} slide has exactly one question.`)
           if (a.design && (a.visual || a.text?.trim())) return fail('A text design holds all the words itself. Leave out visual and text, or drop the design.')
-          if (!page && !a.visual && !a.design && !['question', 'make'].includes(a.kind)) return fail('A slide needs a picture or one of the five text designs (big_idea, side_by_side, steps, new_word, situation), so it never looks like a reply. If it fits neither, say it with say instead.')
+          if (!page && !a.visual && !a.design && !['question', 'make', 'recognize'].includes(a.kind)) return fail('A slide needs a picture or one of the five text designs (big_idea, side_by_side, steps, new_word, situation), so it never looks like a reply. If it fits neither, say it with say instead.')
         }
         if (a.design) {
           const problem = checkDesign(a.design)
@@ -490,17 +552,15 @@ export async function runTool(studio, name, a = {}) {
       const joining = a.draft ? null : a.from_draft ? c.deck.drafts.find((d) => d.id === a.from_draft) : a
       const design = joining && (a.design ?? joining.design)
       if (design) {
-        const before = c.deck.slides.filter((x) => !x.card)
         const topic = a.topic ?? joining.topic
+        const before = upTo(topic).filter((x) => !x.card)
         if (before.at(-1)?.design?.type === design.type) return fail(`The slide before this one is also "${design.type}". Don't use the same design twice in a row.`)
         if (before.at(-1)?.design && before.at(-2)?.design) return fail('The last two slides were text only. Make this one a picture or something hands-on.')
         if (['big_idea', 'situation'].includes(design.type) && c.deck.slides.some((x) => x.topic === topic && x.design?.type === design.type)) return fail(`This topic already has a ${design.type} slide. The dark designs are used at most once each per topic, so they stay special.`)
       }
       for (const q of (a.questions ?? []).flatMap((x) => [x, x.easier, x.harder]).filter(Boolean)) {
-        if (q.correct != null && !(q.choices ?? []).includes(q.correct)) return fail(`correct must be the exact text of one of the choices. Got "${q.correct}".`)
-        if (q.type === 'point' && (!q.target || !a.visual)) return fail('A point question needs a target and a picture on the slide.')
-        if (q.type === 'order' && !(q.items?.length >= 2)) return fail('An order question needs items, in the right order.')
-        for (const k of Object.keys(q.feedback ?? {})) if (!['right', 'wrong', ...(q.choices ?? [])].includes(k)) return fail(`feedback key "${k}" is not "right", "wrong" or one of the choices.`)
+        const problem = checkQuestion(q, !!a.visual)
+        if (problem) return fail(problem)
       }
       if (a.queue_for) {
         if (!a.draft) return fail('queue_for only works with draft: true.')
@@ -511,16 +571,52 @@ export async function runTool(studio, name, a = {}) {
         const problem = v && checkVisual(v)
         if (problem) return fail(problem)
       }
-      const { slide, draft, shown } = studio.showSlide(c, a)
-      return ok(draft ? { draft: slide.id, note: 'Saved as a draft. The learner has not seen it, and nothing shows it but you.' } : { slide: slide.id, questions: slide.questions.map((q) => q.id), drafts_left: c.deck.drafts.map((d) => d.id), ...(cardNote ? { check: cardNote } : {}), note: shown ? 'It is in the stream now.' : 'Ready. It joins the stream when the learner clicks Next. Do not add another slide until they answer or click Next.' })
+      for (const v of [a.visual, ...(a.questions ?? []).map((q) => q.visual)]) fillPhoto(v)
+      const { slide, draft, shown, follows: placed } = studio.showSlide(c, a)
+      // Slides only: say where it landed and how the learner gets to it, so the reply can be right.
+      const on = studio.layout === 'slides' && !draft ? studio.standingOn(c) : null
+      const named = (s) => `"${s.name ?? s.title ?? s.id}" (${s.id})`
+      const whereNote = !on || !placed ? '' : shown ? '' : placed.id === on.id ? ` It follows ${named(placed)}, the slide they are on: their Next button there opens it.` : ` It follows ${named(placed)}, but the learner is on ${named(on)}. Their Next button opens it only from ${named(placed)}; from anywhere else they have a "New slide ready" link beside Next. If you tell them how to get to it, say that, never just "click Next".`
+      return ok(draft ? { draft: slide.id, note: 'Saved as a draft. The learner has not seen it, and nothing shows it but you.' } : { slide: slide.id, questions: slide.questions.map((q) => q.id), drafts_left: c.deck.drafts.map((d) => d.id), ...(cardNote ? { check: cardNote } : {}), note: shown ? 'It is on the page now.' : `Ready. It joins the stream when the learner clicks Next.${whereNote} Do not add another slide until they answer or click Next.`, ...(placed && studio.layout === 'slides' ? { follows: placed.id } : {}), ...(studio.backTo(c) ? { side_trip: `The lesson was left on "${studio.backTo(c).id}". When this side trip has nothing more waiting, their Next button takes them back there.` } : {}) })
+    }
+    case 'find_images': {
+      if (!a.query?.trim() || !SOURCES.includes(a.source)) return fail(`find_images needs query and source: one of ${SOURCES.join(', ')}.`)
+      if (!studio.images) return fail('Photos are not set up in this app.')
+      let found
+      try {
+        found = await studio.images.search({ query: a.query.trim().slice(0, 120), source: a.source, count: a.count })
+      } catch (err) {
+        return fail(`The photo search didn't work: ${String(err.message).slice(0, 160).replace(/[.\s]+$/, '')}. Try another source, or draw it.`)
+      }
+      if (!found.length) return fail(`No openly licensed photos for "${a.query}" on ${a.source}. Try other words${a.source === 'inaturalist' ? ' or the scientific name' : ''}, another source${a.source === 'commons' ? '' : ' (commons is the general one)'}, or draw it.`)
+      return ok({
+        candidates: found.map(({ id, title, credit, license, source, identified }, i) => ({ picture: i + 1, id, title, credit, license, source, identified })),
+        note: 'The pictures follow, in the same order. Look at each before you choose. Use one with visual {type: "photo", image: id, alt}. The alt says what it shows for someone who can\'t see it, without giving away an answer.',
+        _images: found.map(({ data, mimeType }) => ({ data, mimeType })),
+      })
     }
     case 'edit_slide': {
       const c = studio.need(a.course)
       const s = studio.findSlide(c, a.slide)
       if (!s) return fail(`No slide "${a.slide}" in this course.`)
-      if (s.quiz || s.drill || s.card) return fail('A question page, a drill and a flashcard cannot be edited.')
+      if (s.quiz || s.drill || s.card || s.recognize) return fail('A question page, a drill, a flashcard and the recognition game cannot be edited.')
       const changes = Object.fromEntries(['title', 'name', 'text', 'visual', 'design'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]]))
-      if (!Object.keys(changes).length) return fail('Nothing to change. Send title, name, text, visual or design.')
+      if (a.question !== undefined) {
+        // A question can be added where there is none, or replaced while nobody has answered it.
+        // Anything the learner did, an answer or a skip, is theirs and stays.
+        if (!a.question || typeof a.question !== 'object' || !a.question.prompt?.trim()) return fail('question needs a prompt, in the same shape as a show_slide question.')
+        if (s.shown === false) return fail('That slide is still waiting for Next. Nobody has seen it: change it with show_slide before it lands, or wait.')
+        if (s.cardset || s.kind === 'conversation') return fail('That slide cannot take a question.')
+        if (s.questions.some((q) => q.attempts.length) || s.pending) return fail('They already answered or skipped the question on that slide, and what the learner did is never changed. Ask the new question on a new slide.')
+        if (studio.layout !== 'slides' && s.id !== studio.tail(c)?.id) return fail('In the stream only the newest slide can take a question. Ask it on a new slide.')
+        const problem = checkQuestion(a.question, !!(changes.visual ?? s.visual))
+        if (problem) return fail(problem)
+        const v = a.question.visual && checkVisual(a.question.visual)
+        if (v) return fail(v)
+        fillPhoto(a.question.visual)
+        changes.question = a.question
+      }
+      if (!Object.keys(changes).length) return fail('Nothing to change. Send title, name, text, visual, design or question.')
       if (changes.design && !s.design) return fail('That slide has a picture, not a text design. Change its visual or text.')
       if (changes.visual && s.design) return fail('That slide is a text design. Change its design.')
       if (changes.design) {
@@ -532,14 +628,16 @@ export async function runTool(studio, name, a = {}) {
         if (problem) return fail(problem)
         if (s.questions.some((q) => q.type === 'point' && q.attempts.length)) return fail('They already marked a spot on that picture. Leave the picture as it is.')
       }
-      studio.editSlide(c, s, changes)
-      return ok({ note: 'Changed in place. The learner sees it now. Tell them in one line what you changed.' })
+      fillPhoto(changes.visual)
+      const { moved_lesson } = studio.editSlide(c, s, changes)
+      return ok({ note: 'Changed in place. The learner sees it now. Tell them in one line what you changed.', ...(changes.question ? { question: s.questions[0].id, answer: moved_lesson ? `The question is open on this slide and they can answer it here. The lesson was left on "${moved_lesson}": their Next button on this slide takes them back there.` : 'The question is open on this slide and they can answer it here.' } : {}) })
     }
     case 'respond': {
       const c = studio.need(a.course)
       const s = studio.findSlide(c, a.slide)
       if (!s) return fail(`No slide "${a.slide}" in this course.`)
       if (s.quiz && !s.quiz.done) return fail('That question page is still open. No hints or feedback until it is done.')
+      if (s.recognize && !s.recognize.reported) return fail('The game is still running. It gives its own feedback. You reply when recognize_report arrives.')
       if (s.drill && !s.drill.done) return fail('That drill is still running. The app gives the feedback during a drill. You reply once, when drill_finished arrives.')
       if (!a.text?.trim()) return fail('Nothing to say.')
       const pic = checkPicture(a.picture)

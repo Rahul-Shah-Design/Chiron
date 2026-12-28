@@ -48,7 +48,7 @@ There are two versions of the lesson screen, so they can be compared. They run a
 
 **One stream:** slides and conversation in one scrolling stream, with one message box at the bottom.
 
-**Slides only:** one slide at a time. The question, your answer, Chiron's reply and anything you say back are all on the slide. No stream and no chat. A small Ask Chiron button in the corner takes questions that aren't about the slide.
+**Slides only:** one slide at a time. The question, your answer, Chiron's reply and anything you say back are all on the slide. No stream and no chat. A small Ask Chiron button in the corner takes questions that aren't about the slide. You can go back to an earlier slide and ask for something there (a drill, another example, a question): the new slide lands straight after the slide you're on, Next opens it from there, and when you're done Next takes you back to where the lesson was. A slide waiting somewhere else shows as a dashed "New slide" thumbnail and a "New slide ready" link beside Next.
 
 If a port is already taken by another program on your computer, the launcher moves to the next free one and prints the address it used. If the app server fails to start, the launcher says why (the full log is `app.log` in that version's data folder).
 
@@ -104,15 +104,17 @@ from the project folder, with no window. It never uses `--bare` or anything that
 | File | What's in it |
 | --- | --- |
 | `server/studio.js` | The core: what happens for each thing the learner does and each tool Chiron calls |
-| `server/tools.js` | Chiron's 16 tools, written once: their descriptions and what they do |
+| `server/tools.js` | Chiron's 17 tools, written once: their descriptions and what they do |
 | `server/store.js` | Reading and writing `data/` |
 | `server/drill.js` | Quick drills: the rules for a good one and the numbers (5 questions, 3 in a row, 10 at most) |
+| `server/recognize.js`, `server/recognize.html` | The recognition game: the deck check, and the game itself, one fixed page shown in a frame. `canvas/src/RecognizePage.jsx` is the frame |
+| `server/sources/` | The registry of image sources, one file each. `server/images.js` downloads and keeps what they find |
 | `server/fading.js` | The numbers behind Fresh, Starting to fade and Time for a refresh on the home page. All in one place |
 | `canvas/src/Attach.jsx`, `whisper.worker.js` | Add a photo (upload, paste, camera) and speak an answer. Speech becomes text in the browser with Whisper (transformers.js): the audio never leaves the computer |
 | `server/app.js` | HTTP and WebSockets. The `/bridge` part is the one small interface to the tutor, where an API version would plug in |
 | `canvas/src/Lesson.jsx` | A course on screen: topic list with slide names, the stream, the message box, Next and Skip, the flashcards panel |
 | `canvas/src/Designs.jsx` | The five text-slide designs. Chiron fills in the words; this draws them |
-| `canvas/src/QuestionPage.jsx` | A quiz or "Where to start": one question at a time, sent together at Finish |
+| `canvas/src/QuestionPage.jsx` | A quiz or the starting questions ("Before we start", then "Where you're at"): one question at a time, sent together at Finish |
 | `canvas/src/parts.jsx` | Pictures, frames, sims, pins and the waiting dots, shared by the above |
 | `canvas/src/Home.jsx`, `Review.jsx` | Home, a course's card list, and flashcard review and practice |
 | `canvas/src/Takeaway.jsx` | Project pages. One entry per page type in `PAGE_TYPES` |
@@ -161,7 +163,7 @@ It saves after every answer, and keeps the previous version of each file beside 
 | --- | --- |
 | Layout: one stream, topics on the left, flashcards on the right, one message box | Built. Narrow windows hide flashcards first, then shrink the topic list to numbers |
 | Lessons show where you are, home shows what you know | Built. Slide names under the current topic; status words only on home, with a next step |
-| Quizzes get their own page; the question page | Built. One question at a time, Finish sends them together, leaving and coming back keeps answers. "Where to start" uses the same page |
+| Quizzes get their own page; the question page | Built. One question at a time, Finish sends them together, leaving and coming back keeps answers. The starting questions ("Before we start", "Where you're at") use the same page, with "Just teach me" and "Not sure" |
 | Settings window | Built |
 | The project is the last topic | Partly. It is the last topic, named for what they're making, can be opened any time, and Chiron saves to it in the background. Not built: a step slide with the project open beside it, the checklist with screenshot upload for projects made in another app, and copy or download |
 | Never move on by itself | Built, and now enforced by the app server: a slide joins the stream only on Next |
@@ -189,3 +191,27 @@ A teaching sketch, not a simulation. Plates move at the set speed regardless of 
 - **Photos** are shrunk in the browser, saved under the course (`data/courses/<id>/photos/`), and sent to Claude Code as the picture itself. This works only in the default background mode. In `npm run terminal` the picture can't reach Claude, and Chiron says so.
 - **Speech** is turned into text on your computer. The first use asks before a one-time download of about 47 MB: the whisper-tiny.en model (40.8 MB, from Hugging Face) and transformers.js with the engine that runs it (5.7 MB, from jsDelivr, pinned to version 4.3.2). The library is loaded from there, not installed with Chiron, because installing it adds about 500 MB of packages. Sizes measured on 2026-12-25. The browser keeps them afterwards. Audio is never uploaded or saved.
 - English only for now (`whisper-tiny.en`).
+
+## Learning by sight: the recognition game
+
+For things you learn to recognize (birds, rocks, flags, Morse code), Chiron doesn't explain features. It shows a `recognize` slide: a game that starts with two labeled photos, then asks about photos you haven't seen, puts look-alikes side by side with the one difference marked when you miss, and brings in more as you get them. Chiron picks the photos and the order; the game does the rest and tells Chiron how it went when you pause or finish. Your place is saved with the course.
+
+The game is one fixed page (`server/recognize.html`), the same one the `teachme` skill uses in Claude chat. Sound is beeps only (Morse-style): the app has no source of real recordings yet.
+
+## Sourced photos
+
+Chiron can put real photos on slides and in drills with `find_images`. The app server (not Claude) searches a short registry of open sources, downloads up to six candidates into `data/images/`, and shows them to Chiron to choose from. Every photo is shown with its credit and license and a link to its source.
+
+The sources are in `server/sources/`, one file each: iNaturalist (living things), NASA (space), the Met (art), Wikimedia Commons (everything else) and Openverse (a wide net). `docs/image-sources.md` records why each is there and which were left out. Each source file holds its own license rule. iNaturalist and Openverse allow non-commercial licenses (CC BY-NC), which is fine for personal use: remove them there before Chiron is shared or sold.
+
+**Optional `keys.json`** in this folder (never committed):
+
+```json
+{
+  "contact": "you@example.com",
+  "openverse": { "client_id": "...", "client_secret": "..." }
+}
+```
+
+- `contact` is added to the name the app gives when it asks Wikimedia and the others for pictures. Wikimedia asks tools to say how to reach their owner, and limits ones that don't more tightly.
+- `openverse` turns that source on. Without a key Openverse allows 10 searches a day. A key comes from registering once at https://api.openverse.org/v1/#tag/auth (a name, a description and an email) and clicking the link in the email it sends. Without the file, Chiron is told the source isn't available and uses the others.

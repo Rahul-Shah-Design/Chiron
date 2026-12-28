@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recognize</title>
+<meta name="claude:search" content="A practice game for telling things apart by sight or sound. It shows a photo or plays a sound and you pick the name. Look-alikes come in together, and a miss shows the two side by side with the one difference that settles it. A plain cream page with green buttons, like a flashcard quiz.">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@700&display=swap');
+*{box-sizing:border-box;min-width:0}body{margin:0;background:#F4F3EC;color:#1F2428;font:17px/1.5 system-ui,sans-serif;color-scheme:light}
+main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin-bottom:14px}header strong{font-size:18px}header span{color:#4A5055;font-size:15px;flex:1}
+h2{font-family:'Crimson Pro',Georgia,serif;font-size:30px;line-height:1.15;margin:0 0 6px;outline:none;text-wrap:balance}h3{font-size:20px;margin:0 0 8px}
+p{margin:0}small,.g{color:#4A5055;font-size:15px}
+.box{background:#FFFEFB;border:1px solid #D9D7CE;border-radius:16px;padding:22px}
+button{font:inherit;font-weight:600;min-height:46px;padding:9px 16px;border:1.5px solid #22574F;border-radius:10px;background:#FFFEFB;color:#22574F;cursor:pointer}
+button.m{background:#22574F;color:#fff}button.q{border-color:#A9ABA3;color:#3F454A;min-height:38px;padding:5px 12px;font-size:15px}
+button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #1F5279;outline-offset:2px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:14px 0}.pair.one{max-width:620px}
+figure{margin:0}.ph{position:relative;background:#E9E8E1;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;aspect-ratio:4/3;margin-bottom:8px}
+.ph img{width:100%;height:100%;object-fit:contain;display:block}.ph.far img{width:30%;height:30%}.ph .big{font-family:'Crimson Pro',Georgia,serif;font-size:64px}
+.ph.gone img,.ph.gone .big{visibility:hidden}.ph.zoom img{position:absolute;max-width:none;object-fit:fill}
+.ring{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border:4px solid #E26B2C;border-radius:50%;box-shadow:0 0 0 2px #fff}
+figcaption b{font-size:19px;display:block}figcaption a{color:#4A5055;font-size:13px;display:block}figcaption span{display:block}
+.stage{max-width:580px;margin:0 auto}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px}.opts button{text-align:left}
+.opts kbd{font:inherit;color:#6B7177;margin-right:8px;font-weight:400}
+.opts button[disabled]{cursor:default;opacity:.55}.opts button.yes{opacity:1;background:#22574F;color:#fff}.opts button.yes kbd{color:#fff}.opts button.no{opacity:1;border-color:#96390F;color:#96390F}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
+.tell{background:#F8E4DA;border-radius:10px;padding:10px 14px;margin:14px 0 4px;font-weight:600}
+.yes-line{background:#DDEBE4;border-radius:10px;padding:10px 14px;margin-top:14px;font-weight:600}
+label{display:block;font-weight:600;margin-top:12px}.chk{display:flex;gap:10px;align-items:center;font-weight:400;margin:6px 0}.chk input{width:20px;height:20px}
+textarea{width:100%;font:inherit;padding:9px 12px;border:1.5px solid #6B7177;border-radius:10px;margin-top:6px;background:#fff;color:#1F2428}
+table{border-collapse:collapse;width:100%;margin-top:10px}td{text-align:left;padding:6px 8px;border-top:1px solid #D9D7CE;font-size:16px;vertical-align:top}
+pre{white-space:pre-wrap;background:#F4F3EC;border-radius:10px;padding:12px;font-size:14px;max-height:220px;overflow:auto}
+.link{background:none;border:0;padding:6px 0;min-height:40px;font-weight:400;font-size:15px;text-decoration:underline;color:#4A5055}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main id="app"></main>
+<script>const DECK=/*DECK*/null, SAVED=/*STATE*/null;</script>
+<script>
+// The recognition game. Chiron never edits this file: each course only supplies DECK (see recognize.md).
+// Rules it runs: start with two labeled; bring groups in together; a new example every question;
+// newest and most-missed come up most; a miss shows both side by side with the one difference marked;
+// the next group comes in when the newest are right twice in a row and the older ones are holding;
+// "got it" is two in a row with at least four in play; a harder round at the end; stop at about 60.
+// On its own page it keeps its place in this browser. Inside Chiron Studio it reports to the app instead.
+(function () {
+  const app = document.getElementById('app')
+  if (!DECK) { app.textContent = 'This page has no deck yet.'; return }
+  const D = DECK, exact = D.kind === 'exact', HOST = D.host === true && window.parent !== window // only Studio sets host: a published artifact is framed too, and there the learner copies the results
+  const items = Object.fromEntries(D.items.map((x) => [x.id, x]))
+  const order = D.items.map((x) => x.id)
+  const KEY = 'recognize:' + D.id
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  const today = () => new Date().toLocaleDateString('en-CA')
+  const rnd = (a) => a[Math.floor(Math.random() * a.length)]
+  const pairKey = (a, b) => [a, b].sort().join('|')
+  const pairOf = (a, b) => (D.pairs || []).find((p) => pairKey(p.a, p.b) === pairKey(a, b))
+  const alike = (id) => (D.pairs || []).filter((p) => p.a === id || p.b === id).map((p) => (p.a === id ? p.b : p.a))
+  const pics = (id) => (items[id].media || []).map((x, i) => i).filter((i) => !items[id].media[i].sound)
+  const sounds = (id) => (items[id].media || []).map((x, i) => i).filter((i) => items[id].media[i].sound)
+  const labeled = (id) => pics(id).slice(0, items[id].labeled || 1) // the ones shown with the name
+
+  // ---- saved state: one learner's progress
+  const fresh = () => ({ v: 2, init: false, inPlay: [], newest: [], groups: (D.groups || []).map((g) => [...g]), likes: {}, q: 0, max: D.max || 60, st: {}, notes: {}, conf: {}, flags: [], due: [], noNotes: !!D.explain_first, reused: 0, hard: null, done: false, review: null, last: [] })
+  let S = fresh()
+  if (SAVED && SAVED.v === 2) S = SAVED
+  else if (!HOST) { try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.v === 2) S = j } catch {} }
+  const post = (kind, extra) => { if (HOST) try { window.parent.postMessage({ source: 'chiron-recognize', deck: D.id, kind, state: S, results: resultsText(), done: S.done, ...extra }, '*') } catch {} }
+  if (HOST && window.ResizeObserver) new ResizeObserver(() => { try { window.parent.postMessage({ source: 'chiron-recognize', deck: D.id, kind: 'size', height: Math.ceil(document.body.getBoundingClientRect().height) }, '*') } catch {} }).observe(document.body)
+  const save = () => { if (HOST) return post('state'); try { localStorage.setItem(KEY, JSON.stringify(S)) } catch {} }
+  window.claude?.hot?.snapshot?.(() => S)
+  const st = (id) => (S.st[id] ??= { asked: 0, missed: 0, streak: 0, streak4: 0, got: false, gotOn: null, solid: false, lastRight: null, lastRt: null, slow: false, recent: 0, used: [], sound: false, known: false, rts: [] })
+  const slowMs = () => { const r = order.flatMap((id) => S.st[id]?.rts || []).sort((a, b) => a - b); return Math.max(4000, r.length ? 2 * r[Math.floor(r.length / 2)] : 0) }
+  const likeOf = (id) => S.likes[id] || items[id].like
+
+  // ---- drawing
+  let onKey = null
+  addEventListener('keydown', (e) => { if (onKey && !/TEXTAREA|INPUT/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey && !e.altKey) onKey(e) })
+  function screen(html) {
+    onKey = null; hush()
+    const n = S.inPlay.length
+    app.innerHTML = `<header><strong>${esc(D.title)}</strong><span>${n ? `${n} of ${order.length} in play` : ''}</span>${S.init && !S.done ? '<button class="q" id="res">Pause and see results</button>' : ''}</header><div class="box">${html}</div>`
+    const r = document.getElementById('res'); if (r) r.onclick = () => showEnd(true)
+    app.querySelector('h2')?.focus({ preventScroll: true })
+  }
+  const media = (id, m) => items[id].media?.[m]
+  function figure(id, m, { label = true, cls = '', zoom = false, caption = '', text = '' } = {}) {
+    const it = items[id], x = media(id, m), pic = x && !x.sound
+    const inner = pic ? `<img src="${esc(x.file)}" alt="${label ? esc(it.name) : 'What is this?'}"${zoom && x.spot ? ` data-zoom="${x.spot.join(',')}"` : ''}>` : `<span class="big">${label ? esc(it.show || it.name) : '?'}</span>`
+    const play = it.beeps || x?.sound ? `<button class="q" data-play="${esc(id)}:${m}">Play${label ? '' : ' again'}</button> ` : ''
+    const credit = x?.credit ? `<a href="${esc(x.link || '#')}" target="_blank" rel="noopener">${esc(x.credit)}</a>` : ''
+    return `<figure><div class="ph ${cls}${zoom && pic && x.spot ? ' zoom' : ''}">${inner}${zoom && pic && x.spot ? '<i class="ring"></i>' : ''}</div><figcaption>${label ? `<b>${esc(it.name)}</b>` : ''}${text ? `<span>${esc(text)}</span>` : ''}${caption ? `<small>${esc(caption)}</small> ` : ''}${play}${credit}</figcaption></figure>`
+  }
+  // A close-up: the labeled photo is enlarged around the spot where the difference shows, and ringed.
+  function wireZoom() {
+    app.querySelectorAll('img[data-zoom]').forEach((im) => {
+      const place = () => {
+        const [x, y] = im.dataset.zoom.split(',').map(Number), ar = im.naturalWidth / im.naturalHeight || 4 / 3, z = 1.75, box = 4 / 3
+        const w = 100 * z * Math.max(1, ar / box), h = (w * box) / ar, c = (v, s) => Math.max(100 - s, Math.min(0, 50 - v * s)), l = c(x, w), t = c(y, h)
+        Object.assign(im.style, { width: w + '%', height: h + '%', left: l + '%', top: t + '%' })
+        Object.assign(im.nextElementSibling.style, { left: l + x * w + '%', top: t + y * h + '%' })
+      }
+      if (im.complete && im.naturalWidth) place(); else im.onload = place
+    })
+  }
+  function wirePlay(speed = 1) { app.querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => { const [id, m] = b.dataset.play.split(':'); sound(id, +m, speed) })) }
+  let ctx = null, au = null, auTimer = null
+  function hush() { clearInterval(auTimer); try { au?.pause() } catch {} }
+  function sound(id, m, speed = 1) {
+    const it = items[id], x = media(id, m)
+    hush()
+    if (x?.sound) { // a recording, or one stretch of it (from, to in seconds)
+      au = new Audio(x.file); au.playbackRate = speed
+      const from = x.from || 0, to = x.to || 0
+      au.onloadedmetadata = () => { try { au.currentTime = from } catch {} }
+      au.play().catch(() => {})
+      if (to) auTimer = setInterval(() => { if (au.currentTime >= to || au.ended) hush() }, 60)
+      return
+    }
+    if (!it.beeps) return
+    try {
+      ctx ??= new (window.AudioContext || window.webkitAudioContext)()
+      const u = 0.09 / speed; let t = ctx.currentTime + 0.05
+      for (const c of it.beeps) {
+        if (c === ' ') { t += u * 2; continue }
+        const len = c === '-' ? u * 3 : u, o = ctx.createOscillator(), g = ctx.createGain()
+        o.frequency.value = 600; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.008); g.gain.setValueAtTime(0.25, t + len - 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len)
+        o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + 0.02); t += len + u
+      }
+    } catch {}
+  }
+
+  // ---- what happens next
+  function setKnown(ids) {
+    for (const id of ids) if (items[id] && !S.inPlay.includes(id)) { S.inPlay.push(id); st(id).known = true }
+    // If they know only one of a look-alike pair, the other one comes in next to it.
+    S.groups = S.groups.map((g) => { const left = g.filter((x) => !ids.includes(x)), gone = g.find((x) => ids.includes(x)); if (gone) for (const x of left) S.likes[x] ??= gone; return left }).filter((g) => g.length)
+    S.inPlay = order.filter((x) => S.inPlay.includes(x)); S.newest = [...S.inPlay]
+  }
+  function next() {
+    if (!S.init) { S.init = true; setKnown(D.known || []) }
+    save()
+    if (S.review) return S.review.n >= S.review.total ? endReview() : ask()
+    if (S.done) return showEnd()
+    if (S.hard) return S.hard.n >= S.hard.total ? ((S.done = true), showEnd()) : ask()
+    if (S.groups.length && (S.inPlay.length < 2 || readyForNext())) return intro()
+    if (S.q >= S.max) return showEnd(true, true)
+    if (!S.groups.length && S.inPlay.every((id) => st(id).got)) return startHard()
+    ask()
+  }
+  function readyForNext() {
+    const older = S.inPlay.filter((id) => !S.newest.includes(id))
+    if (!S.newest.every((id) => st(id).streak >= 2)) return false
+    if (!older.every((id) => st(id).lastRight !== false)) return false
+    if (S.inPlay.length >= 6 && !older.every((id) => !st(id).slow)) return false // around six in play, the older ones have to be quick too
+    return true
+  }
+
+  // ---- bringing in a group: labeled, with no list of features
+  function intro() {
+    const first = !S.inPlay.length && !S.q
+    const ids = S.groups[0].filter((id) => items[id])
+    const like = ids.length === 1 && likeOf(ids[0]) && S.inPlay.includes(likeOf(ids[0])) ? likeOf(ids[0]) : null
+    const lookAlikes = ids.length === 2 || like
+    const noteKey = like ? pairKey(ids[0], like) : ids.length === 2 ? pairKey(ids[0], ids[1]) : null
+    const col = (id, cap) => `<section><h3>${esc(items[id].name)}${cap ? ` <span class="g" style="font-weight:400">${cap}</span>` : ''}</h3>${(labeled(id).length ? labeled(id) : [0]).map((m) => figure(id, m, { label: false })).join('')}</section>`
+    const cols = ids.map((id) => col(id, like ? 'New' : '')).join('') + (like ? col(like, 'You know this one') : '')
+    const ask1 = exact
+      ? ids.map((id) => `<label>A trick to remember ${esc(items[id].name)}? <span class="g" style="font-weight:400">Optional</span><textarea rows="1" data-note="${esc(id)}">${esc(S.notes[id] || '')}</textarea></label>`).join('')
+      : lookAlikes && !S.noNotes ? `<label>What would you look at to tell them apart? <span class="g" style="font-weight:400">Optional</span><textarea rows="2" data-note="${esc(noteKey)}">${esc(S.notes[noteKey] || '')}</textarea></label>` : ''
+    const head = first ? `Meet your first ${ids.length === 2 ? 'two' : 'one'}` : ids.length === 2 ? 'Two that get mixed up' : like ? `One that looks a bit like the ${esc(items[like].name)}` : 'One that stands out'
+    screen(`<small>${first ? 'A quick look' : 'New'}</small><h2 tabindex="-1">${head}</h2><div class="pair${ids.length === 1 && !like ? ' one' : ''}">${cols}</div>${ask1}
+      <div class="row"><button class="m" id="go">${exact ? 'Quiz me' : 'Start guessing'}</button>${first && order.length > 2 ? '<button id="kn">I already know some of these</button>' : ''}${ask1 && !exact ? '<button class="link" id="nn">Don’t ask me this</button>' : ''}</div>`)
+    wirePlay()
+    const done = (noNotes) => {
+      app.querySelectorAll('[data-note]').forEach((t) => { if (t.value.trim()) S.notes[t.dataset.note] = t.value.trim() })
+      if (noNotes) S.noNotes = true
+      for (const id of ids) if (!S.inPlay.includes(id)) S.inPlay.push(id)
+      S.inPlay = order.filter((x) => S.inPlay.includes(x)); S.newest = ids; S.groups.shift()
+      next()
+    }
+    document.getElementById('go').onclick = () => done(false)
+    const nn = document.getElementById('nn'); if (nn) nn.onclick = () => done(true)
+    const kn = document.getElementById('kn'); if (kn) kn.onclick = pickKnown
+    onKey = (e) => { if (e.key === 'Enter') done(false) }
+  }
+  function pickKnown() {
+    screen(`<small>Skip what you know</small><h2 tabindex="-1">Which ones do you already know?</h2><p>They skip their introduction and go straight to guessing.</p>
+      <div style="margin-top:10px">${order.map((id) => `<label class="chk"><input type="checkbox" value="${esc(id)}"> ${esc(items[id].name)}</label>`).join('')}</div>
+      <div class="row"><button class="m" id="go">Continue</button><button id="bk">Back</button></div>`)
+    document.getElementById('bk').onclick = intro
+    document.getElementById('go').onclick = () => { setKnown([...app.querySelectorAll('.chk input:checked')].map((i) => i.value)); next() }
+  }
+
+  // ---- asking: a new example every time
+  function pickItem() {
+    const [a, b] = S.last.slice(-2), few = S.inPlay.length < 4
+    const d = S.due.findIndex((x) => x.at <= S.q && S.inPlay.includes(x.id) && (few || x.id !== b))
+    if (d >= 0 && !S.hard && !S.review) return S.due.splice(d, 1)[0].id // a missed one, and the one it was taken for, come straight back
+    const w = S.inPlay.map((id) => {
+      const s = st(id)
+      let x = 1
+      if (S.newest.includes(id) && s.streak < 2) x += 2
+      x += 2 * s.recent + (s.slow ? 1.5 : 0)
+      if (b && alike(b).includes(id)) x *= 2 // look-alikes stay close together
+      if (id === b) x *= S.inPlay.length > 2 ? 0.15 : 0.6
+      if (id === a && id === b) x = 0 // never three in a row
+      return x
+    })
+    let r = Math.random() * w.reduce((p, c) => p + c, 0)
+    for (let i = 0; i < w.length; i++) if ((r -= w[i]) <= 0) return S.inPlay[i]
+    return S.inPlay.at(-1)
+  }
+  function pickMedia(id) {
+    const s = st(id), sight = pics(id), snd = sounds(id).filter((i) => !S.flags.some((f) => f[0] === id && f[1] === i))
+    if (!sight.length && !snd.length) return 0
+    if (snd.length && (s.sound || !sight.length) && (!sight.length || Math.random() < 0.5)) return rnd(snd)
+    if (exact || sight.length <= labeled(id).length) return rnd(sight)
+    const pool = sight.filter((i) => !labeled(id).includes(i)) // never one they were shown with its name
+    const unseen = pool.filter((i) => !s.used.includes(i))
+    if (unseen.length) return rnd(unseen)
+    S.reused++
+    return s.used.find((i) => pool.includes(i)) ?? rnd(pool)
+  }
+  let cur = null
+  function ask() {
+    const id = pickItem(), s = st(id), it = items[id]
+    // By sight first, then its sound, once they know it by sight.
+    if (!s.sound && pics(id).length && s.streak >= 2 && sounds(id).length && !S.hard && !S.review) return soundIntro(id)
+    const m = pickMedia(id), isSound = !!(it.beeps || media(id, m)?.sound)
+    const mode = S.hard ? (isSound ? 'fast' : S.hard.n % 2 ? 'far' : 'quick') : ''
+    let opts = S.inPlay
+    if (opts.length > 6) { const keep = new Set([id, ...alike(id).filter((x) => S.inPlay.includes(x))]); for (const x of [...S.inPlay].sort(() => Math.random() - 0.5)) if (keep.size < 6) keep.add(x); opts = order.filter((x) => keep.has(x)) }
+    cur = { id, m, t0: Date.now(), mode, isSound }
+    screen(`<small>${S.review ? 'Review' : S.hard ? (mode === 'quick' ? 'A quick look' : mode === 'far' ? 'From far away' : 'Faster') : `Question ${S.q + 1}`}</small><h2 tabindex="-1">${esc(D.prompt || (isSound ? 'What is this?' : 'Which one is this?'))}</h2>
+      <div class="stage">${figure(id, m, { label: false, cls: mode === 'far' ? 'far' : '' })}</div>
+      <div class="opts">${opts.map((x, i) => `<button data-a="${esc(x)}"><kbd>${i + 1}</kbd>${esc(items[x].name)}</button>`).join('')}</div>
+      ${media(id, m)?.sound ? '<button class="link" id="bad">This recording isn’t clear, skip it</button>' : ''}<div id="fb" role="status"></div>`)
+    wirePlay(mode === 'fast' ? 1.6 : 1)
+    if (isSound) sound(id, m, mode === 'fast' ? 1.6 : 1)
+    if (mode === 'quick') setTimeout(() => { if (cur && cur.id === id && cur.m === m) app.querySelector('.ph')?.classList.add('gone') }, 1200)
+    app.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => answer(b.dataset.a)))
+    const bad = document.getElementById('bad'); if (bad) bad.onclick = () => { S.flags.push([id, m]); cur = null; next() }
+    onKey = (e) => { const b = app.querySelectorAll('[data-a]')[+e.key - 1]; if (b) { e.preventDefault(); answer(b.dataset.a) } }
+  }
+  function soundIntro(id) {
+    st(id).sound = true
+    const m = sounds(id)[0]
+    screen(`<small>You know this one by sight</small><h2 tabindex="-1">Here’s how the ${esc(items[id].name)} sounds</h2><div class="pair one">${figure(id, labeled(id)[0] ?? 0, { label: false })}</div>${items[id].say ? `<p>${esc(items[id].say)}</p>` : ''}
+      <div class="row"><button data-play="${esc(id)}:${m}">Play again</button><button class="m" id="go">Keep going</button></div>`)
+    wirePlay(); sound(id, m); document.getElementById('go').onclick = next
+  }
+  function answer(picked) {
+    if (!cur) return
+    const { id, m, t0, isSound } = cur, s = st(id), rt = Date.now() - t0, right = picked === id
+    cur = null; onKey = null; hush()
+    s.asked++; if (!S.hard && !S.review) S.q++
+    if (s.used.includes(m)) s.used.splice(s.used.indexOf(m), 1)
+    s.used.push(m)
+    S.last = [...S.last.slice(-1), id]
+    if (S.hard) { S.hard.n++; if (right) S.hard.right++ }
+    if (S.review) { S.review.n++; if (right) { S.review.right++; if (s.got && s.gotOn && s.gotOn < today()) s.solid = true } }
+    app.querySelectorAll('[data-a]').forEach((b) => { b.disabled = true; if (b.dataset.a === id) b.classList.add('yes'); else if (b.dataset.a === picked) b.classList.add('no') })
+    app.querySelector('.ph')?.classList.remove('gone', 'far'); document.getElementById('bad')?.remove()
+    const fb = document.getElementById('fb')
+    if (right) {
+      s.streak++; if (S.inPlay.length >= 4) s.streak4++
+      s.lastRight = true; s.lastRt = rt; s.rts.push(rt); s.slow = rt > slowMs(); s.recent = Math.max(0, s.recent - 1)
+      if (!s.got && s.streak4 >= 2) { s.got = true; s.gotOn = today() }
+      const note = media(id, m)?.note
+      fb.innerHTML = `<p class="yes-line">Yes. ${esc(items[id].name)}.${note ? ' ' + esc(note) : ''}</p><div class="row"><button class="m" id="go">Next</button></div>`
+      const t = setTimeout(next, note ? 2600 : 1000)
+      const go = () => { clearTimeout(t); next() }
+      document.getElementById('go').onclick = go; onKey = (e) => { if (e.key === 'Enter') go() }
+      return save()
+    }
+    s.missed++; s.streak = 0; s.streak4 = 0; s.lastRight = false; s.recent = Math.min(3, s.recent + 2)
+    if (!S.hard) { s.got = false; const o = st(picked); o.streak = Math.min(o.streak, 1); o.streak4 = 0 }
+    if (!S.hard && !S.review) for (const d of [{ id: picked, at: S.q + 1 }, { id, at: S.q + 2 }]) if (!S.due.some((x) => x.id === d.id)) S.due.push(d)
+    const ck = (isSound ? 'ear:' : '') + id + '>' + picked
+    S.conf[ck] = (S.conf[ck] || 0) + 1
+    miss(fb, id, m, picked, isSound)
+  }
+  // ---- a miss: both side by side, the one difference marked, and their own note beside it
+  function miss(fb, id, m, picked, isSound) {
+    const p = pairOf(id, picked), k = (isSound ? 'ear:' : '') + pairKey(id, picked), mine = S.notes[k] || ''
+    const is = (x) => (p ? (p.a === x ? p.a_is : p.b_is) || '' : '')
+    const fig = (x) => (isSound && sounds(x).length) || items[x].beeps
+      ? figure(x, isSound && sounds(x).length ? sounds(x)[0] : 0, { text: items[x].say || '' })
+      : figure(x, labeled(x)[0] ?? 0, { zoom: true, text: is(x) })
+    const note = media(id, m)?.note
+    fb.innerHTML = `<p class="tell">This one is the ${esc(items[id].name)}${note ? ` (${esc(note.replace(/\.$/, ''))})` : ''}. ${isSound ? 'Play them back to back.' : esc(p?.tell || '')}</p>
+      <div class="pair">${fig(id)}${fig(picked)}</div>
+      ${mine ? `<p><b>You wrote:</b> “${esc(mine)}”</p>` : ''}
+      ${!S.noNotes || mine ? `<label>${mine ? 'Want to change your note?' : 'What will help you next time? <span class="g" style="font-weight:400">Optional</span>'}<textarea rows="2" id="n">${esc(mine)}</textarea></label>` : ''}
+      <div class="row"><button class="m" id="go">Carry on</button></div>`
+    wirePlay(); wireZoom()
+    const go = () => { const t = document.getElementById('n'); if (t) { if (t.value.trim()) S.notes[k] = t.value.trim(); else delete S.notes[k] } next() }
+    document.getElementById('go').onclick = go; onKey = (e) => { if (e.key === 'Enter') go() }
+    document.getElementById('go').focus({ preventScroll: true }); fb.scrollIntoView({ block: 'nearest' })
+    save()
+  }
+  function startHard() {
+    S.hard = { n: 0, right: 0, total: S.inPlay.length * 2 }
+    screen(`<small>Last part</small><h2 tabindex="-1">Now the way you’ll really meet them</h2><p>${exact ? 'Faster this time.' : 'Quick looks, and some from far away.'} These don’t change what you’ve already got.</p><div class="row"><button class="m" id="go">Go</button></div>`)
+    document.getElementById('go').onclick = next; onKey = (e) => { if (e.key === 'Enter') next() }
+  }
+  function endReview() { S.review.done = today(); S.lastReview = S.review; S.review = null; S.done = true; showEnd() }
+
+  // ---- results: plain words, no score to chase
+  function resultsText(limit) {
+    const lines = [`Recognize results: ${D.title} (${today()})`, `Questions: ${S.q}${limit ? ', paused at the limit' : ''}. In play: ${S.inPlay.length} of ${order.length}.`]
+    for (const id of order) {
+      const s = S.st[id]
+      if (!S.inPlay.includes(id)) { lines.push(`- ${items[id].name}: not brought in yet`); continue }
+      const med = s?.rts?.length ? ([...s.rts].sort((a, b) => a - b)[Math.floor(s.rts.length / 2)] / 1000).toFixed(1) + 's' : 'n/a'
+      lines.push(`- ${items[id].name}: ${s?.solid ? 'right again on a later day' : s?.got ? 'got it (two in a row with four or more in play)' : 'still learning'}; asked ${s?.asked || 0}, missed ${s?.missed || 0}, typical ${med}${s?.slow ? ', last right answer was slow' : ''}${s?.known ? ', said they knew it' : ''}`)
+    }
+    const conf = Object.entries(S.conf).sort((a, b) => b[1] - a[1]).map(([k, n]) => { const ear = k.startsWith('ear:'), [a, b] = k.replace('ear:', '').split('>'); return `${items[a].name} called ${items[b].name} x${n}${ear ? ' by ear' : ''}` })
+    if (conf.length) lines.push('Mixed up: ' + conf.join('; '))
+    const notes = Object.entries(S.notes).map(([k, v]) => `${k.replace('ear:', '').split('|').map((x) => items[x]?.name || x).join(' / ')}${k.startsWith('ear:') ? ' by ear' : ''}: "${v}"`)
+    if (notes.length) lines.push('Their notes: ' + notes.join('; '))
+    if (S.hard) lines.push(`Harder round: ${S.hard.right} of ${S.hard.n} right`)
+    if (S.lastReview) lines.push(`Review on ${S.lastReview.done}: ${S.lastReview.right} of ${S.lastReview.n} right`)
+    if (S.reused) lines.push(`Ran out of new examples ${S.reused} times: add more before the next round.`)
+    if (S.flags.length) lines.push('Recordings they skipped as unclear: ' + S.flags.map(([id, m]) => `${items[id].name} #${m}`).join(', '))
+    if (S.noNotes) lines.push('Notes are off.')
+    return lines.join('\n')
+  }
+  function showEnd(paused, limit) {
+    const text = resultsText(limit)
+    const rows = order.filter((id) => S.inPlay.includes(id)).map((id) => `<tr><td><b>${esc(items[id].name)}</b>${S.done && items[id].fact ? `<br><span class="g">${esc(items[id].fact)}</span>` : ''}</td><td>${S.st[id]?.solid ? 'Still got it' : S.st[id]?.got ? 'Got it' : 'Still learning'}</td></tr>`).join('')
+    const later = S.done && !S.review
+    screen(`<small>${limit ? `That’s ${S.q} questions` : paused ? 'Paused' : 'Done'}</small><h2 tabindex="-1">${limit ? 'A good place to stop' : paused ? 'Where you are' : 'That’s all of them'}</h2>
+      <p>${limit ? 'Carry on later if you like. Your place is saved.' : later ? 'Come back another day and review: each one gets an example you haven’t seen.' : 'Your place is saved.'}</p>
+      <table>${rows}</table>
+      <div class="row">${!later ? `<button class="m" id="on">${limit ? 'Keep going anyway' : 'Back to it'}</button>` : '<button class="m" id="rev">Review now</button>'}${HOST ? '' : '<button id="cp">Copy my results for Chiron</button>'}</div>
+      <p class="g" id="msg" role="status" style="margin-top:8px">${HOST ? 'Chiron can see how this went.' : ''}</p><pre id="txt" hidden>${esc(text)}</pre>`)
+    save(); post('report', { paused: !!paused, limit: !!limit, results: text })
+    const on = document.getElementById('on'); if (on) on.onclick = () => { if (limit) S.max = S.q + 20; next() }
+    const rev = document.getElementById('rev'); if (rev) rev.onclick = () => { S.review = { n: 0, right: 0, total: S.inPlay.length * 2 }; S.done = false; next() }
+    const cp = document.getElementById('cp'); if (cp) cp.onclick = async () => {
+      const msg = document.getElementById('msg'), pre = document.getElementById('txt')
+      try { await navigator.clipboard.writeText(text); msg.textContent = 'Copied. Paste it into the chat.' } catch { pre.hidden = false; msg.textContent = 'Select the text below, copy it, and paste it into the chat.' }
+    }
+  }
+  window.__recognize = { state: () => S, results: () => resultsText(), cur: () => cur } // for checks
+  next()
+})()
+</script></body></html>

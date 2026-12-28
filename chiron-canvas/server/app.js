@@ -17,6 +17,7 @@ import { createRunner } from './claude.js'
 import { createStore } from './store.js'
 import { createStudio } from './studio.js'
 import { runTool } from './tools.js'
+import { createImages } from './images.js'
 
 const DIST = path.join(ROOT, 'canvas', 'dist')
 const log = (...a) => console.error('[chiron]', ...a)
@@ -27,12 +28,27 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 
 const store = createStore(DATA)
 const studio = createStudio(store, { log, layout: LAYOUT })
+studio.images = createImages(DATA, log, path.join(ROOT, 'keys.json')) // real photos from open sources, kept in <data>/images
 
 const server = http.createServer((req, res) => {
   if (!HOSTS.has(req.headers.host ?? '')) return res.writeHead(403).end('forbidden')
   if (req.method !== 'GET') return res.writeHead(405).end('GET only')
   const urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
   if (urlPath === '/health') return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ chiron: true, version: VERSION, layout: LAYOUT, claude: CLAUDE }))
+  // A sourced photo on a slide.
+  const im = /^\/image\/([a-f0-9]{12}\.(?:jpg|png))$/.exec(urlPath)
+  if (im) {
+    const f = studio.images.pathOf(im[1])
+    if (!f || !fs.existsSync(f)) return res.writeHead(404).end('not found')
+    return fs.createReadStream(f).pipe(res.writeHead(200, { 'Content-Type': MIME[path.extname(f)], 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' }))
+  }
+  // The recognition game, in its own frame on a recognize slide.
+  const rg = /^\/recognize\/([\w-]+)\/([\w-]+)$/.exec(urlPath)
+  if (rg) {
+    const html = studio.recognizePage(rg[1], rg[2])
+    if (!html) return res.writeHead(404).end('not found')
+    return res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(html)
+  }
   // A photo the learner attached, shown back in their own message.
   const ph = /^\/photo\/([\w-]+)\/([\w.-]+)$/.exec(urlPath)
   if (ph) {

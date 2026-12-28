@@ -11,7 +11,7 @@ Decide which of these it is, silently, and act at once:
 | A quick question that wants an answer ("what's a mortgage point?") | Answer it with `say`, three sentences at most, with `offers` `[{id: "make_course", label: "Make this a course"}]` and `expects_answer: false`. If they pick it, carry on as a course request |
 | Something where a different answer would mean a different course ("Python": for data work, or for building apps?) | Ask **one** short question with `say` and `expects_answer: true`. Never two. If you could plan a good course either way, don't ask |
 | Too big for one course ("become a competent home cook") | One line with `say`, and `offers` `[{id: "one_course", label: "One course"}, {id: "path", label: "A path of a few courses"}]`. Path: `create_path`. One course: choose a useful slice and say what's left out |
-| Anything else | Go straight to the starting questions (Calibration, below). Say nothing first |
+| Anything else | Go straight to the opening question (Calibration, below). Say nothing first |
 
 - **A course** is about five topics and one project, an evening or two. **A path** is a set of courses toward a bigger goal, weeks or months.
 - If they leave the page before answering anything, the app throws the course away. Nothing for you to do.
@@ -22,13 +22,23 @@ Decide which of these it is, silently, and act at once:
 
 Calibrate **before** planning topics. You can't plan a course until you know who it's for. Before the questions, sketch the subject in your head: the basics it rests on, its middle, and what people in the field argue about.
 
-One `calibration` slide, shown at once. The app shows it as a page called "Where to start": the questions one at a time, sent to you together when they click Finish. About a minute. It has a "Just start teaching" button, which always works, and skipping any question is fine.
+**1. One open question first.** A `calibration` slide with `opening: true` and one typed question. The app heads the page "Before we start".
 
-**Three questions that climb:**
+> What do you already know about [topic], and what do you want to be able to do with it? "Nothing" is a fine answer.
 
-1. **Basic.** Something a beginner could try. It quietly depends on the most important basic (below).
-2. **Middle.** Someone with some background gets it; a beginner stalls.
-3. **One a person in the field would find interesting.** An exception, a limit, a trade-off, a "why does the standard answer fail here". Not trivia, and not a harder version of question 2.
+If their request already told you part of it, ask only the rest: "Iceland's geology, for a trip in May" gets "What do you already know about Iceland's geology? 'Nothing' is a fine answer." If it told you both, go straight to step 2.
+
+**2. Then two or three questions, fitted to what they wrote.** A second `calibration` slide, which the app heads "Where you're at". Set its `text` to "Cool, here are a few questions so I can see where you're at." That page is your reply to their opening answer, so don't `respond` first.
+
+| What they wrote | Ask |
+| --- | --- |
+| They know some | A middle one, a harder one, and one that quietly depends on a basic people often lack |
+| They know a lot | One hard question. If they do well on it, one harder follow-up at most, on its own page |
+| "Nothing", "not sure", or almost no answer | No questions. Plan for `new` and start from the beginning |
+| The course is a physical skill | No questions. The first try shows it (`references/teach.md`) |
+| The course is recognizing things by sight or ear, or an exact match | No questions. The game's first questions show it (`references/recognize.md`). What they said they know goes in `known` |
+
+- **Each question shows what they can do,** never what they've heard of. Never "Do you know what X is?"
 
 | If the course is mostly | Ask for | Pick questions that |
 | --- | --- | --- |
@@ -38,17 +48,13 @@ One `calibration` slide, shown at once. The app shows it as a page called "Where
 | Concepts | A sort with a near-miss, and a "why" | Include a real one that looks wrong |
 | Facts | Everything they can already name | Cover core facts only |
 
-- **Make at least one question quietly depend on the most important basic.** A course on driving a manual car might ask: "You're starting up a steep hill on a bike. Which gear, and why?" Never ask about the basic head on ("Do you know what low gear means?"), and don't quiz every basic. One is enough.
+- **The one that quietly depends on a basic:** a course on driving a manual car might ask "You're starting up a steep hill on a bike. Which gear, and why?" Never ask about the basic head on, and don't quiz every basic. One is enough.
+- **Keep them plain.** One or two sentences each. No stories, characters or puzzles, no hints, no teaching, and no feedback between questions. They have to feel separate from the lesson. A miss here is information, not something to fix.
+- Mix forms: at least one typed, so you can judge how they answer. A diagram only when the question can't be asked without one, and never one that shows the answer. Never an interactive.
+- **The app adds two buttons to every starting question:** "Just teach me", and "Not sure" in place of Skip. An answer left empty arrives as `not_sure`. It means they don't know that one, which is what you asked.
 - **If they say they mix something up or don't know it,** here or at any point, add it to the notes as `learning` and teach it before anything that needs it.
-- Mix forms: at least one typed, so you can judge how they answer. Use a diagram on a question when it makes the question clearer, and never one that shows the answer.
-- If you don't know why they're learning it, add that as a short fourth question: "Is this for something, like a trip, or are you just curious?"
-- The slide's `text` is your intro, shown under the first question. Keep it low stakes: "Three quick ones so I know where to begin. Skip anything."
-- No hints, and no feedback beyond a line or two in your reply. A miss here is information, not something to fix.
-- Never use an interactive here. It shows them the answer before you know what they think.
 
-**Judge how they answer, not only whether they're right:** do they use the field's terms correctly, give reasons, and name exceptions and limits without being asked? A right answer in vague words is some background. A right answer that volunteers where it breaks down is an expert.
-
-**A second round, only if they did well on the hardest one:** ask one harder follow-up, as a `question` slide (it shows by itself while the course is unplanned). Two rounds at most, then plan.
+**Judge how they answer, not only whether they're right:** do they use the field's terms correctly, give reasons, and name exceptions and limits without being asked? A right answer in vague words is some background. A right answer that volunteers where it breaks down is an expert. What they wrote on the opening page is what they say they know; these answers are what they showed. When the two differ, plan from what they showed.
 
 ## Plan the map
 
@@ -64,15 +70,15 @@ Do this **after** the starting questions, from what they showed. Do it silently,
 
 Your "needs first" links are guesses. If someone skips one and does fine, believe them over the map.
 
-Then `create_course` with `course` set to the open course's id, the topics and the `level`. **Leave out what they already know**: a topic they showed they have isn't in the map. If their request already said why they're learning it, set `takeaway_title` to a project named for what they'll make, such as "Make your trip guide." If it didn't, leave it out: you asked on the starting questions.
+Then `create_course` with `course` set to the open course's id, the topics and the `level`. **Leave out what they already know**: a topic they showed they have isn't in the map. If their request already said why they're learning it, set `takeaway_title` to a project named for what they'll make, such as "Make your trip guide." If it didn't, take it from their opening answer.
 
-## After calibration
+## After calibration: start the lesson clearly
 
-On `calibration_submitted` (and after the follow-up, if you asked one):
+On the last `calibration_submitted` (the opening answer if it was "nothing" or the course is a physical skill; otherwise the "Where you're at" page, or the follow-up if you asked one):
 
 1. **Decide the level for this course** and save it with `create_course` (`level`): `new`, `some_background` or `expert`. It is for this course only. Being an expert here says nothing about the next subject.
-2. `respond` in one or two lines, with no `verdict`: credit what's right, specifically, and say what the plan leaves out ("You've got the basics, so I'll skip the intro"). If nothing was right: "Good, that tells me where to start." Add roughly how long the course is.
-3. **Plan the map** (above) and `create_course` with `course` set to this course's id. The topics appear on the left of the page they're on.
+2. `respond`, with no `verdict`, starting **"Got it. Here's the plan."** Then one line: what the plan skips or starts with, from what they showed ("You've got the basics, so it starts at pricing"), and roughly how long the course is.
+3. **Plan the map** (above) and `create_course` with `course` set to this course's id, straight away, so the topics appear on the left under that line.
 4. If they told you the purpose, `takeaway` `set_title` with a project named after it, and say what it could be.
 5. Show the first teaching slide, fitted to what they showed. The answer has to come soon for the guess to help.
 6. Create your course notes from the map and these answers, with `save_notes`, and build the fact sheet for the first topic. Put the level on the first line.
@@ -86,7 +92,7 @@ On `calibration_submitted` (and after the follow-up, if you asked one):
 - Fewer hints: skip the first two rungs of the ladder in `references/stuck.md`.
 - **Check advanced facts with a web search** before you teach them. At this level a confident mistake costs you the learner.
 
-On `just_start_teaching`: plan for `new`, start at the beginning and adjust from the first check.
+On `just_teach_me`: they pressed "Just teach me". Ask nothing more. `answers_so_far` holds every starting answer they gave, on this page and earlier ones: plan from those, and with none, plan for `new` from the beginning. Reply and plan as above ("Got it. Here's the plan."). The course is explain-first from here ("Explain first" in `SKILL.md`).
 
 If they showed a clear wrong idea, note it as "seen once." Never call it a misconception yet.
 

@@ -10,11 +10,12 @@ import { READING, THINKING, MAKING, useWaitWords, Mini, useAskWords, locate, pic
 import Design, { DARK } from './Designs.jsx'
 import QuestionPage from './QuestionPage.jsx'
 import DrillPage from './DrillPage.jsx'
+import RecognizePage from './RecognizePage.jsx'
 import Takeaway from './Takeaway.jsx'
 
 export const VERDICT = { right: ['Right', 'M4 10.5l4 4 8-9'], partly: ['Partly', 'M4 10h12'], not_yet: ['Not yet', 'M10 4v7M10 14.5v.5'] }
-export const isPage = (s) => !!s?.quiz || !!s?.drill // takes over the middle: a quiz, the starting questions, or a drill
-export const pageDone = (s) => (s.quiz ? s.quiz.done : !!s.drill?.done)
+export const isPage = (s) => !!s?.quiz || !!s?.drill || !!s?.recognize // takes over the middle: a quiz, the starting questions, or a drill
+export const pageDone = (s) => (s.quiz ? s.quiz.done : s.recognize ? !!s.recognize.reported : !!s.drill?.done)
 export const isBig = (s) => s?.visual?.type === 'sim' || s?.visual?.type === 'interactive'
 export const answered = (s) => s.questions.some((q) => q.attempts.some((a) => !a.skipped)) || !!s.card?.added || !!s.cardset?.cards.some((k) => k.state === 'added' || k.state === 'sent')
 export const skipped = (s) => (s.cardset ? s.cardset.cards.every((k) => k.state === 'skipped') : s.drill ? s.drill.outcome === 'stopped_by_learner' && s.drill.asked.length === 0 : s.quiz ? s.quiz.skipped : s.card ? !!s.card.skipped && !s.card.added : s.questions.length > 0 && s.questions.every((q) => q.attempts.length > 0 && q.attempts.every((a) => a.skipped)))
@@ -329,7 +330,16 @@ export default function Lesson({ course, tutor, send, linkFor, goHome, openSetti
 
       <div className="middle">
         {pageOpen ? (
-          pageOpen.drill ? (
+          pageOpen.recognize ? (
+            <RecognizePage key={pageOpen.id} course={course} slide={pageOpen} send={send}
+            onClose={() => {
+              left.current.add(pageOpen.id)
+              setPage(null)
+              setTopic(pageOpen.topic)
+              requestAnimationFrame(() => requestAnimationFrame(() => (pageOpen.id === tail?.id ? toEnd(false) : toSlide(pageOpen.id, false))))
+            }}
+            />
+          ) : pageOpen.drill ? (
             <DrillPage key={pageOpen.id} course={course} slide={pageOpen} send={send} connected={tutor.connected}
             onClose={() => {
               left.current.add(pageOpen.id)
@@ -532,6 +542,16 @@ export function SlideBlock({ course, slide, isTail, big, send, linkFor, mode, se
   const pins = course.pins.filter((p) => p.slide === slide.id)
 
   // A question page or a sim that isn't open: one line in the stream that opens it again.
+  if (slide.recognize) {
+    const r = slide.recognize
+    return (
+      <button type="button" className="line" onClick={onOpen}>
+        <span className={`line-mark${r.done ? ' done' : ''}`} aria-hidden="true">{r.done ? '✓' : '?'}</span>
+        <strong>{r.title}</strong>
+        <span>{r.done ? 'Done. Open it to review.' : r.reported ? 'Paused. Open it to carry on.' : 'Open it to play.'}</span>
+      </button>
+    )
+  }
   if (slide.drill) {
     const d = slide.drill
     return (
@@ -544,12 +564,12 @@ export function SlideBlock({ course, slide, isTail, big, send, linkFor, mode, se
   }
   if (isPage(slide)) {
     const n = Object.keys(slide.quiz.answers ?? {}).length
-    const label = slide.kind === 'quiz' ? 'Quiz' : 'Where to start'
+    const label = slide.kind === 'quiz' ? 'Quiz' : slide.opening ? 'Before we start' : 'Where you’re at'
     return (
       <button type="button" className="line" onClick={onOpen}>
         <span className={`line-mark${slide.quiz.done && !slide.quiz.skipped ? ' done' : ''}`} aria-hidden="true">{slide.quiz.done && !slide.quiz.skipped ? '✓' : '?'}</span>
         <strong>{label}</strong>
-        <span>{slide.quiz.skipped ? 'Skipped' : slide.quiz.done ? 'Finished. Open it to see your answers.' : n ? `${n} of ${slide.quiz.total} answered. Carry on.` : `${slide.quiz.total} questions. Open it.`}</span>
+        <span>{slide.quiz.skipped ? 'Skipped' : slide.quiz.stopped ? 'Stopped. Your answers so far are kept.' : slide.quiz.done ? 'Finished. Open it to see your answers.' : n ? `${n} of ${slide.quiz.total} answered. Carry on.` : `${slide.quiz.total} questions. Open it.`}</span>
       </button>
     )
   }

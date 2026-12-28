@@ -679,3 +679,24 @@ button.pcard:hover { border-color: var(--ink); }
 .modal-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(20, 25, 22, 0.45); }
 .modal.camera { background: var(--card); border-radius: 14px; padding: 1rem; display: grid; gap: 0.7rem; max-width: min(92vw, 40rem); }
 .modal.camera video { width: 100%; border-radius: 8px; background: #000; }
+
+/* Sourced photos */
+.photo { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+.photo img { max-width: 100%; max-height: min(56vh, 30rem); border-radius: 10px; display: block; }
+.photo.small img { max-height: min(38vh, 19rem); }
+.photo-credit { font-size: 0.78rem; color: var(--soft); text-align: center; }
+.photo-credit a { color: inherit; }
+.photo.small { margin: 0 auto 0.8rem; }
+
+/* A slide Chiron made that waits after an earlier slide: a blank thumbnail where it will land. */
+.thumb.waiting-slide { cursor: pointer; }
+.thumb.waiting-slide .mini { display: grid; place-items: center; border: 2px dashed var(--accent, var(--ink)); background: none; }
+.thumb.waiting-slide .ready-plus { font-size: 1.3rem; line-height: 1; color: var(--accent, var(--ink)); }
+.thumb.waiting-slide .thumb-name { color: var(--ink); font-weight: 700; }
+.solo-next .slide-ready { font-weight: 700; }
+
+/* The starting questions: Chiron's line sits above the first question, not under it. */
+.qintro.first { margin: 0 0 1.1rem; padding-top: 0; border-top: 0; }
+
+/* The recognition game, in its own frame. */
+.rpage{display:flex;flex-direction:column;min-width:0;flex:1}.rpage-top{margin:0 0 6px}.rframe{width:100%;border:0;border-radius:14px;background:#F4F3EC;display:block}

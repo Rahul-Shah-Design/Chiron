@@ -257,6 +257,19 @@ addEventListener('error',(e)=>P('error',{message:e.message}));
 return{saved:${JSON.stringify(saved ?? null).replace(/</g, '\\u003c')},ready(){P('ready')},report(state){P('state',{state})},changed(control,value){P('changed',{control,value})},onSet(fn){onSet=fn}}})();
 </script>`
 
+// A sourced photo. The credit and license are always shown, and link to where it came from.
+export function Photo({ photo, alt, small }) {
+  return (
+    <figure className={small ? 'photo small' : 'visual photo'}>
+      <img src={`/image/${photo.file}`} alt={alt ?? photo.alt ?? ''} />
+      <figcaption className="photo-credit">
+        Photo: {photo.credit}{photo.license ? `, ${photo.license}` : ''}.{' '}
+        {photo.page && <a href={photo.page} target="_blank" rel="noopener noreferrer">Source<span className="sr-only"> (opens in a new tab)</span></a>}
+      </figcaption>
+    </figure>
+  )
+}
+
 // A generic placeholder for content Chiron is still making. One look everywhere, so waiting always
 // reads the same way: grey blocks that shimmer, and one line saying what is happening.
 export function Skeleton({ kind = 'slide', status, late, children }) {
@@ -372,6 +385,8 @@ export function Sim({ course, slide, visual, linkFor, unlocked }) {
 }
 
 export function Visual({ course, slide, visual, pointer, linkFor, marks = [], unlocked }) {
+  // A real photo from an open source, with its credit.
+  if (visual.type === 'photo') return <Photo photo={visual} alt={visual.alt} />
   // A sim Chiron changed in place starts again from scratch.
   if (visual.type === 'sim') return <Sim key={slide.edited ?? 'first'} course={course} slide={slide} visual={visual} linkFor={linkFor} unlocked={unlocked} />
   if (visual.type === 'interactive') return <Interactive course={course} slide={slide} visual={visual} pointer={pointer} linkFor={linkFor} />

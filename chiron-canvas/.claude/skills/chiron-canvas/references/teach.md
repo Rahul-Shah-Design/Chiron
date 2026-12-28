@@ -8,9 +8,21 @@ Principles are the exception: cases come first and the guideline second (see Pri
 
 Use their purpose for examples. A salary talk on Friday beats a made-up case.
 
-**Explain first, when they've asked for it.** If the notes say "Explain first: yes," no slide opens with a question, whatever the type. Explain, then give them something to do or decide. `SKILL.md` has the rule.
+**Explain first, when they've asked for it.** If the notes say "Explain first: yes," no slide opens with a question, whatever the type. Explain, then give them one quick thing to do or decide. Drills, cards and quizzes are offered in one line and a no is final. `SKILL.md` has the rule.
 
 If they seem to know it but can’t put it into words, accept another form: pick, sort, draw or do.
+
+## Pure memorizing
+
+A set they just need by heart (capitals, vocabulary, the periodic table): skip the lesson and go straight to practice. Give a memory trick or a way to group the set, then drill, and make cards. For a big set you may fill in the card backs: there is nothing to put in their own words.
+
+## A real task in context
+
+Holding a conversation, running a meeting, giving feedback: the goal is the whole thing, live. Practice the parts briefly (the phrases, the moves), then do the whole thing with them on a `conversation` slide: you play the other side, they do it for real, and you coach in one line between turns. Get to the real back-and-forth early. Drills on parts are never the end point.
+
+## Safety-critical and hands-on topics
+
+Where a mistake can hurt someone, or the practice can't happen on a screen, point to a real resource (a course, a manual, a certified instructor) and say what to get from it. Then talk it over after. Search for it and check that it exists. Never invent a link.
 
 ## Facts
 

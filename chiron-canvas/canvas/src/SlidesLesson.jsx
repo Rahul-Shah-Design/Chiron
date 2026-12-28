@@ -13,10 +13,16 @@ import QuestionPage from './QuestionPage.jsx'
 import Takeaway from './Takeaway.jsx'
 import { Question, SpotLayer, Message, Wait, ComingSlide, Opening, CardSet, PanelCard, isPage, pageDone, isBig, answered, skipped } from './Lesson.jsx'
 import DrillPage from './DrillPage.jsx'
+import RecognizePage from './RecognizePage.jsx'
 
 export default function SlidesLesson({ course, tutor, send, linkFor, goHome, openSettings, startAt, back }) {
   const slides = course.slides
-  const tail = slides.at(-1) ?? null
+  // The lesson's place is not always the last slide: the learner can go back to an earlier slide and
+  // ask for something there. `tail` is the slide the lesson is on, and `backTo` is the slide it was
+  // left on while a side trip runs. Both stay open: the learner can still answer on either.
+  const tail = slides.find((s) => s.id === course.live) ?? slides.at(-1) ?? null
+  const backTo = slides.find((s) => s.id === course.back_to) ?? null
+  const waitingList = course.waiting ?? []
   const hasProject = course.takeaway.title !== '' && course.topics.length > 0
   const [at, setAt] = useState(() => {
     const r = course.last_view
@@ -39,7 +45,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
   const middle = useRef(null)
 
   const cur = at === 'project' ? null : (slides.find((s) => s.id === at) ?? tail)
-  const onTail = !!cur && cur.id === tail?.id
+  const onTail = !!cur && (cur.id === tail?.id || cur.id === backTo?.id) // an open slide: answers still count here
   const topicId = cur?.topic ?? tail?.topic ?? course.current_topic
   const inTopic = slides.filter((s) => s.topic === topicId)
   const busy = tutor.thinking?.scope === course.id
@@ -47,8 +53,9 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
   const lastMsg = course.chat.at(-1)
   const inBubble = pending === 'bubble' || (pending == null && lastMsg?.from === 'learner' && lastMsg.where === 'bubble')
   const reading = tutor.connected && (['answer', 'chat', 'bubble'].includes(pending) || (busy && !making))
-  const openQ = tail && !tail.quiz ? (tail.questions.find((q) => q.open) ?? null) : null
-  const openCard = tail?.card && !tail.card.added && !tail.card.skipped ? tail.card : null
+  const openQ = onTail && !cur.quiz ? (cur.questions.find((q) => q.open) ?? null) : null
+  const openCard = onTail && cur.card && !cur.card.added && !cur.card.skipped ? cur.card : null
+  const makingCard = !!tail?.card && !tail.card.added && !tail.card.skipped
   const ids = new Set(slides.map((s) => s.id))
   const talkOn = (s) => course.chat.filter((m) => m.where !== 'bubble' && (m.slide === s.id || (!ids.has(m.slide) && s.id === slides[0]?.id)))
   const asides = course.chat.filter((m) => m.where === 'bubble')
@@ -128,7 +135,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
       setSpot(null)
       act('chat')
     } else if (staged && openQ && onTail) {
-      send({ type: 'submit', course: course.id, slide: tail.id, answers: { [openQ.id]: { ...staged, text: t } } })
+      send({ type: 'submit', course: course.id, slide: cur.id, answers: { [openQ.id]: { ...staged, text: t } } })
       setStaged(null)
       act('answer')
     } else if (t || photo) {
@@ -142,7 +149,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
     setSpeech(null)
   }
   const choose = (i) => {
-    send({ type: 'submit', course: course.id, slide: tail.id, answers: { [openQ.id]: { choice_index: i, text: text.trim() } } })
+    send({ type: 'submit', course: course.id, slide: cur.id, answers: { [openQ.id]: { choice_index: i, text: text.trim() } } })
     setText('')
     act('answer')
   }
@@ -156,16 +163,26 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
   // ----- Next and Skip -----
   // Chiron says whether its last reply is waiting for an answer. While it is: a plain Skip, and Send
   // is the main button. When it isn't: a filled Next. Both always work. Nothing locks the learner in.
-  const awaiting = onTail && !isPage(tail) && (tail.awaiting ?? ((openQ && !openQ.attempts.length) || !!openCard))
-  const waitingSlide = course.waiting_slides > 0
-  const later = cur && !onTail ? slides[slides.indexOf(cur) + 1] : null
-  const nextState = !cur ? null : later ? 'go' : isPage(cur) && !pageDone(cur) ? null : waitingSlide ? 'go' : course.want_next || pending === 'next' ? 'coming' : 'go'
+  const awaiting = onTail && !isPage(cur) && (cur.awaiting ?? ((openQ && !openQ.attempts.length) || !!openCard))
+  // What Next does depends on the slide it is clicked on:
+  // a slide Chiron made is waiting straight after this one: open it (wherever the lesson was);
+  // an earlier slide: step on through the slides already here;
+  // a side trip with nothing more in it: go back to the slide the lesson was left on;
+  // otherwise: ask Chiron for the next slide.
+  const later = cur ? (slides[slides.indexOf(cur) + 1] ?? null) : null
+  const waitingHere = !!cur && waitingList.some((w) => w.after === cur.id)
+  const waitingElsewhere = waitingHere ? null : (waitingList.find((w) => w.after && w.after !== cur?.id) ?? null)
+  const sideTrip = !!cur && !!backTo && cur.id === tail?.id
+  const comingHere = !!cur && (course.want_next ? course.next_from === cur.id : pending === 'next' && onTail && !sideTrip)
+  const nextState = !cur ? null : onTail && isPage(cur) && !pageDone(cur) ? null : waitingHere ? 'go' : comingHere ? 'coming' : 'go'
   const doNext = () => {
     if (nextState !== 'go') return
-    if (later) return go(later.id)
-    if (!waitingSlide) setPending('next')
-    send({ type: 'next', course: course.id })
+    if (!waitingHere && !onTail) return go((later ?? tail).id)
+    if (!waitingHere && !sideTrip) setPending('next')
+    send({ type: 'next', course: course.id, slide: cur.id })
   }
+  const openWaiting = (w) => send({ type: 'next', course: course.id, slide: cur?.id, open: w.after })
+  const backLabel = sideTrip && !waitingHere ? `Back to ${backTo.topic !== cur.topic ? (course.topics.find((t) => t.id === backTo.topic)?.title ?? 'the lesson') : `“${backTo.name ?? backTo.title ?? 'where you were'}”`}` : null
   // The next slide isn't made yet: they have still moved on. A placeholder stands where it will
   // land, and they can step back to the slide they came from.
   const nextWords = useWaitWords(nextState === 'coming', MAKING, tutor.thinking?.since)
@@ -173,16 +190,18 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
   const [photo, setPhoto] = useState(null)
   const [speech, setSpeech] = useState(null)
   useEffect(() => setStay(false), [tail?.id, nextState === 'coming'])
-  const ahead = nextState === 'coming' && onTail && !stay
+  const ahead = nextState === 'coming' && !stay
   const nextButton = nextState && (
     nextState === 'coming' ? (
       <button type="button" className="primary next" onClick={() => setStay(false)}>Next</button>
     ) : (
       <button type="button" className={awaiting ? 'other next' : 'primary next'} onClick={doNext}>
-        {awaiting ? 'Skip' : 'Next'}
+        {awaiting ? 'Skip' : (backLabel ?? 'Next')}
       </button>
     )
   )
+  // Chiron is reading on the slide the learner last typed on, which may be an earlier one.
+  const waitHere = reading && !inBubble && !!cur && (lastMsg?.from === 'learner' && lastMsg.slide ? lastMsg.slide === cur.id : onTail)
 
   const hint = spot
     ? 'Ask about this spot'
@@ -196,9 +215,9 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
 
   // ----- left panel -----
   const order = course.topics
-  const hereIdx = order.findIndex((t) => t.id === (tail?.topic ?? course.current_topic))
+  const hereIdx = order.findIndex((t) => t.id === ((backTo ?? tail)?.topic ?? course.current_topic)) // a side trip doesn't move "You're here"
   const place = (t, i) => (t.status === 'skipped' ? 'skipped' : i === hereIdx ? 'here' : i < hereIdx ? 'done' : i === hereIdx + 1 ? 'next' : 'later')
-  const hidden = openQ ? (tail.hides_cards ?? []) : []
+  const hidden = [tail, backTo].flatMap((s) => (s && !s.quiz && s.questions.some((q) => q.open) ? (s.hides_cards ?? []) : []))
   const cards = course.cards.filter((k) => !hidden.includes(k.id)).slice().reverse()
   const unread = !bubble && course.chat.slice(seen).some((m) => m.where === 'bubble' && m.from === 'chiron')
 
@@ -209,7 +228,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
         {talkOn(cur).filter((m) => !(cur.card && m.from === 'learner' && m.text === cur.card.back)).map((m) => (
           <Message key={m.id} m={m} slides={slides} flash={flash} onPin={setFlash} onQuote={(id) => ids.has(id) && go(id)} onShowOnSlide={() => { send({ type: 'show_on_slide', course: course.id, text: m.text }); act('next') }} onOffer={(msg, o) => { send({ type: 'offer', course: course.id, msg: msg.id, id: o.id }); act('next') }} />
         ))}
-        {onTail && reading && !inBubble && <Wait words={pending === 'chat' ? THINKING : READING} />}
+        {waitHere && <Wait words={pending === 'chat' || !onTail ? THINKING : READING} />}
       </div>
       <form className="solo-foot" onSubmit={(e) => (e.preventDefault(), sendOnSlide())}>
         {!tutor.connected && <p className="box-note" role="status">{away(tutor)} What you send is saved and goes through when it’s back.</p>}
@@ -228,6 +247,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
         )}
         <div className="solo-next">
           {nextWords.late && nextState === 'coming' && tutor.connected && <button type="button" className="linkish" onClick={() => send({ type: 'resend' })}>Taking a while. Ask again</button>}
+          {waitingElsewhere && nextState !== 'coming' && <button type="button" className="linkish slide-ready" onClick={() => openWaiting(waitingElsewhere)}>New slide ready</button>}
           {nextButton}
         </div>
       </form>
@@ -245,7 +265,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
             const mine = slides.filter((s) => s.topic === t.id)
             return (
               <li key={t.id}>
-                <button type="button" className={`topic p-${p}${at !== 'project' && topicId === t.id ? ' open' : ''}`} aria-current={at !== 'project' && topicId === t.id ? 'true' : undefined} disabled={!mine.length} onClick={() => go(mine.at(-1).id)} title={`${t.title}: ${PLACE[p]}`}>
+                <button type="button" className={`topic p-${p}${at !== 'project' && topicId === t.id ? ' open' : ''}`} aria-current={at !== 'project' && topicId === t.id ? 'true' : undefined} disabled={!mine.length} onClick={() => go((mine.find((s) => s.id === tail?.id || s.id === backTo?.id) ?? mine.at(-1)).id)} title={`${t.title}: ${PLACE[p]}`}>
                   <span className="num" aria-hidden="true">{i + 1}</span>
                   <span className="topic-text"><span className="topic-title">{t.title}</span><span className="topic-place">{PLACE[p]}</span></span>
                 </button>
@@ -313,19 +333,30 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
               />
               )}
               <ol className="thumbs" aria-label="Slides in this topic">
-                {inTopic.map((s) => {
+                {inTopic.flatMap((s) => {
                   const sk = skipped(s)
-                  const done = s.id !== tail?.id // ticked only once the learner has moved on from it
-                  return (
+                  const done = s.id !== tail?.id && s.id !== backTo?.id // ticked only once the learner has moved on from it
+                  // A slide Chiron made that waits after a slide other than the one in view: shown as a
+                  // blank thumbnail where it will land. Clicking it is the learner's Next for that slide.
+                  const ready = s.id === cur.id ? [] : waitingList.filter((w) => w.after === s.id).slice(0, 1)
+                  return [
                     <li key={s.id}>
                       <button type="button" className={`thumb${s.id === cur.id && !ahead ? ' current' : ''}`} aria-current={s.id === cur.id && !ahead ? 'true' : undefined} onClick={() => (setStay(true), go(s.id))} title={s.title ?? s.name}>
                         <Mini slide={s} />
-                        <span className="thumb-name">{done && !sk && <span aria-hidden="true">✓ </span>}{s.name ?? KIND[s.kind]?.[0]}<span className="sr-only">{sk ? ', skipped' : done ? ', done' : ', newest'}</span></span>
+                        <span className="thumb-name">{done && !sk && <span aria-hidden="true">✓ </span>}{s.name ?? KIND[s.kind]?.[0]}<span className="sr-only">{sk ? ', skipped' : done ? ', done' : ', where the lesson is'}</span></span>
                       </button>
-                    </li>
-                  )
+                    </li>,
+                    ...ready.map((w) => (
+                      <li key={`${s.id}-ready`}>
+                        <button type="button" className="thumb waiting-slide" onClick={() => openWaiting(w)} title="A new slide is ready here. Click to open it.">
+                          <span className="mini"><span className="ready-plus" aria-hidden="true">+</span></span>
+                          <span className="thumb-name">New slide</span>
+                        </button>
+                      </li>
+                    )),
+                  ]
                 })}
-                {(making || nextState === 'coming') && tutor.connected && tail?.topic === topicId && !waitingSlide && (
+                {(making || nextState === 'coming') && tutor.connected && (slides.find((s) => s.id === course.next_from) ?? tail)?.topic === topicId && !waitingList.length && (
                   <li>
                     <span className={`thumb placeholder${ahead ? ' current' : ''}`}>
                       <span className="mini"><span className="dots3" aria-hidden="true"><i /><i /><i /></span></span>
@@ -344,7 +375,7 @@ export default function SlidesLesson({ course, tutor, send, linkFor, goHome, ope
         <aside className="panel" aria-label="Flashcards">
           <header data-fly="cards">
             <h2>Flashcards <span className="count">{course.cards.length}</span></h2>
-            <button type="button" className="linkish add" disabled={!!openCard} onClick={() => send({ type: 'new_card', course: course.id })}>+ New card</button>
+            <button type="button" className="linkish add" disabled={makingCard} onClick={() => send({ type: 'new_card', course: course.id })}>+ New card</button>
             <button type="button" className="linkish" onClick={() => setPanel(false)} aria-label="Hide flashcards">Hide</button>
           </header>
           <div className="panel-cards">
@@ -381,6 +412,14 @@ function Solo({ course, slide, onTail, send, linkFor, mode, setMode, staged, set
   const pic = useRef(null)
   const title = slide.title ?? slide.name
 
+  if (slide.recognize) {
+    return (
+      <article className="solo solo-page" aria-label={title}>
+        <RecognizePage key={slide.id} course={course} slide={slide} send={send} />
+        {slide.recognize.reported && <div className="solo-side">{talk}</div>}
+      </article>
+    )
+  }
   if (slide.drill) {
     return (
       <article className="solo solo-page" aria-label={title}>

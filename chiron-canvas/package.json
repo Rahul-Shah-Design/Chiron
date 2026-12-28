@@ -1,6 +1,6 @@
 {
   "name": "chiron-canvas",
-  "version": "0.10.0",
+  "version": "0.15.0",
   "private": true,
   "type": "module",
   "description": "A tutor you talk to in Claude Code while it draws, builds and points at things on a canvas beside it.",
@@ -16,7 +16,7 @@
     "shortcut:slides": "node scripts/shortcut.js --slides",
     "build": "vite build canvas",
     "dev": "vite canvas",
-    "test": "node server/test/smoke.mjs && node server/test/headless.mjs",
+    "test": "node server/test/smoke.mjs && node server/test/slides.mjs && node server/test/headless.mjs",
     "postinstall": "vite build canvas",
     "shortcut": "node scripts/shortcut.js"
   },

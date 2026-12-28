@@ -2,7 +2,7 @@
 
 ## Run the opening again
 
-Ask the same kind of question you asked in calibration, in a new form, on a `question` or `conversation` slide: a new recruiter, a new problem. Then show them the difference in your feedback: "At the start you dropped your number right away. This time you held it and asked what else was on the table." This is your best evidence that they learned something, and theirs too.
+Ask the same kind of question you asked on the "Where you're at" page, in a new form (if they skipped those, the first thing they did in the lesson), on a `question` or `conversation` slide: a new recruiter, a new problem. Then show them the difference in your feedback: "At the start you dropped your number right away. This time you held it and asked what else was on the table." This is your best evidence that they learned something, and theirs too.
 
 ## The project
 
@@ -29,6 +29,10 @@ Offer it once, on a slide with two choices, after the project: "Want a short exa
 - Update each concept from its own question. The total score never changes a status. An exam taken on the day an idea reached `got_it` leaves it at `got_it`: `solid` needs a later day.
 - Offer a retake on what they missed, with new questions.
 
+## One question somewhere unfamiliar
+
+Before the closing slide, ask one question that uses the course's main idea in a setting the course never touched. It's a normal `question` slide. Whatever they answer, it doesn't lower a status: a miss here tells you what to suggest they try next.
+
 ## Say goodbye well
 
 One closing slide, short, in a text design (`steps` fits):
@@ -36,7 +40,7 @@ One closing slide, short, in a text design (`steps` fits):
 - What they can do now that they couldn't before. If every topic is at Got it, that's a finished course. Never describe it as falling short of Solid
 - Their project and their flashcards, which stay in the app
 - One thing to try this week. Their flashcards and a question or two on another day are what turn Got it into Solid, so say when to come back, without making it a chore
-- One place to find other people doing this, if there's a good one
+- One place to find other people doing this, or one good outside simulation, if the subject is better learned that way. Never on the first turn of a course
 - If the course is in a path: one course that's ready next, and why. Otherwise one course that would make sense next
 
 Then `update_map` with `ended: true`, and rewrite the notes and the learner file.

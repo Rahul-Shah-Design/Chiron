@@ -21,7 +21,7 @@ const PORT = 4791
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'chiron-test-'))
 process.env.CHIRON_TODAY = '2030-01-01' // the app's idea of today, so the test can move to the next day
 const NOW_FILE = path.join(DATA, 'test-now.txt') // empty until the test moves the clock
-const env = { ...process.env, CHIRON_PORT: String(PORT), CHIRON_DATA: DATA, CHIRON_NOW_FILE: NOW_FILE }
+const env = { ...process.env, CHIRON_PORT: String(PORT), CHIRON_DATA: DATA, CHIRON_NOW_FILE: NOW_FILE, CHIRON_IMAGES_FAKE: '1' }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const portFree = () => new Promise((r) => {
   const s = net.createServer().once('error', () => r(false)).once('listening', () => s.close(() => r(true))).listen(PORT, '127.0.0.1')
@@ -45,7 +45,10 @@ async function tutor() {
   }
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['server/channel.js'], cwd: root, env, stderr: 'ignore' }))
   const call = async (name, args = {}) => {
-    const out = JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
+    const res = await client.callTool({ name, arguments: args })
+    const out = JSON.parse(res.content[0].text)
+    const pics = res.content.filter((x) => x.type === 'image')
+    if (pics.length) out.pictures_for_claude = pics.map((x) => x.mimeType)
     await wait(40) // the page's copy of the state follows a moment later
     return out
   }
@@ -74,7 +77,7 @@ async function page() {
 }
 
 let t = await tutor()
-assert.equal((await t.client.listTools()).tools.length, 16)
+assert.equal((await t.client.listTools()).tools.length, 17)
 
 // Only the app's own page may connect, and only the channel server may use the bridge.
 for (const [url, opts] of [
@@ -119,9 +122,23 @@ await wait(150)
 assert.deepEqual(C().topics, [], 'topics stay empty until they are planned')
 assert.equal(C().chat[0].text, 'Iceland', 'their words are the first message')
 
-// Where to start: a question page. One question at a time, answers sent together at Finish.
-const cal = await t.call('show_slide', { course: A, kind: 'calibration', name: 'Start', text: 'Quick ones.', questions: [{ prompt: 'Why a line?' }, { prompt: 'Which?', choices: ['a', 'b'], correct: 'a' }] })
+// Before we start: one open question, alone on its page. The topics are still unplanned.
+assert.match((await t.call('show_slide', { course: A, kind: 'calibration', opening: true, name: 'Before we start', questions: [{ prompt: 'Which?', choices: ['a', 'b'] }] })).problem, /one open question, typed/)
+assert.match((await t.call('show_slide', { course: A, kind: 'calibration', name: 'x', questions: [{ prompt: 'a', harder: { prompt: 'b' } }, { prompt: 'c' }] })).problem, /one version each/)
+const open1 = await t.call('show_slide', { course: A, kind: 'calibration', opening: true, name: 'Before we start', questions: [{ prompt: 'What do you already know about Iceland, and what do you want to be able to do with it? "Nothing" is a fine answer.' }] })
 assert.equal(C().slides.length, 1, 'the first slide of a course shows without a click')
+assert.equal(slideOf(open1.slide).opening, true, 'the page knows this is the opening question')
+assert.equal(slideOf(open1.slide).quiz.total, 1)
+p.send({ type: 'submit', course: A, slide: open1.slide, answers: { q1: { text: 'I know it has volcanoes. I want to plan a trip.' } } })
+const openEvent = await t.next('calibration_submitted')
+assert.equal(openEvent.body.stage, 'before_we_start')
+assert.equal(openEvent.body.answers[0].text, 'I know it has volcanoes. I want to plan a trip.')
+assert.equal(C().chat.at(-1).text, 'I know it has volcanoes. I want to plan a trip.', 'their own words show in the conversation')
+// Where you're at: a question page. One question at a time, answers sent together at Finish.
+const cal = await t.call('show_slide', { course: A, kind: 'calibration', name: 'Where you are', text: 'Cool, here are a few questions so I can see where you’re at.', questions: [{ prompt: 'Why a line?' }, { prompt: 'Which?', choices: ['a', 'b'], correct: 'a' }] })
+assert.equal(C().slides.length, 2, 'starting pages land by themselves while the course is unplanned')
+assert.equal(slideOf(open1.slide).replied, true, 'the next starting page is the reply to the one before')
+assert.ok(!slideOf(cal.slide).opening)
 assert.equal(slideOf(cal.slide).questions.length, 1, 'the page holds one question at a time')
 p.send({ type: 'quiz_progress', course: A, slide: cal.slide, index: 1, answers: { q1: { text: 'they push the land apart' } } })
 await wait(150)
@@ -129,8 +146,10 @@ assert.equal(slideOf(cal.slide).questions.length, 2)
 assert.equal(t.events.length, 0, 'nothing reaches the tutor before Finish')
 p.send({ type: 'submit', course: A, slide: cal.slide, answers: { q1: { text: 'they push the land apart' } } })
 const calEvent = await t.next('calibration_submitted')
+assert.equal(calEvent.body.stage, 'where_youre_at')
 assert.equal(calEvent.body.answers[0].text, 'they push the land apart')
-assert.equal(calEvent.body.answers[1].skipped, true)
+assert.equal(calEvent.body.answers[1].not_sure, true, 'a starting question left empty is "Not sure", not a skip')
+assert.equal(calEvent.body.answers[1].skipped, undefined)
 assert.ok(p.state().tutor.thinking, 'the page shows Chiron reading as soon as they finish')
 await t.call('respond', { course: A, slide: cal.slide, text: 'Good start.', making_next: false })
 // Now the course is planned, on the page they are already on. Its id and what is on it stay.
@@ -147,7 +166,7 @@ assert.match((await t.call('show_slide', { course: A, kind: 'explain', name: 'Ba
 const q = await t.call('show_slide', { course: A, kind: 'explain', name: 'Plates stop', title: 'If the plates stopped', text: 'Two plates.', visual: pic, questions: [{ prompt: 'What if the plates stopped?' }] })
 assert.match(q.note, /when the learner clicks Next/)
 await wait(100)
-assert.equal(C().slides.length, 1, 'the new slide is not in the stream')
+assert.equal(C().slides.length, 2, 'the new slide is not in the stream')
 assert.equal(C().waiting_slides, 1)
 assert.ok(!JSON.stringify(C()).includes('If the plates stopped'), 'and none of it is on the page')
 p.send({ type: 'next', course: A })
@@ -349,6 +368,108 @@ await t.call('respond', { course: A, slide: dr.slide, text: 'The hill ones lande
   assert.equal(JSON.parse(fs.readFileSync(path.join(DATA, 'courses', A, 'slides.json'), 'utf8')).slides.find((x) => x.id === shown.id).history.length, 1, 'and is kept')
 }
 
+// Real photos: Chiron asks for candidates, sees them, and uses one by id. The credit travels with it.
+{
+  assert.match((await t.call('show_slide', { course: A, kind: 'explain', name: 'x', title: 'x', text: 'x', visual: { type: 'photo', image: 'nope', alt: 'a bird' } })).problem, /find_images first/)
+  assert.match((await t.call('find_images', { query: 'cardinal', source: 'flickr' })).problem, /one of inaturalist, nasa, met, commons, openverse/)
+  const found = await t.call('find_images', { query: 'cardinal bluejay', source: 'inaturalist' })
+  assert.equal(found.candidates.length, 2)
+  // The registry: every source is one file, is offered by the tool, and has a row in the skill.
+  {
+    const { REGISTRY } = await import('../sources/index.js')
+    const skill = fs.readFileSync(new URL('../../.claude/skills/chiron-canvas/references/slides.md', import.meta.url), 'utf8')
+    const doc = fs.readFileSync(new URL('../../docs/image-sources.md', import.meta.url), 'utf8')
+    const tool = (await t.client.listTools()).tools.find((x) => x.name === 'find_images')
+    for (const src of REGISTRY) {
+      for (const f of ['id', 'name', 'covers', 'query', 'trust', 'licenses', 'checked', 'search']) assert.ok(src[f], `${src.id} is missing ${f}`)
+      assert.ok(tool.inputSchema.properties.source.enum.includes(src.id))
+      assert.ok(skill.includes(`\`${src.id}\``), `${src.id} has no row in slides.md`)
+      assert.ok(doc.includes(src.name), `${src.name} is not in docs/image-sources.md`)
+    }
+  }
+  assert.deepEqual(found.pictures_for_claude, ['image/png', 'image/png'], 'the pictures themselves reach Claude as pictures')
+  assert.equal(found._images, undefined)
+  assert.equal(found.candidates[0].data, undefined)
+  const shown = C().slides.filter((x) => x.visual && !x.quiz && !x.drill && !x.card && !x.cardset).at(-1)
+  assert.match((await t.call('edit_slide', { course: A, slide: shown.id, visual: { type: 'photo', image: found.candidates[0].id } })).problem, /needs alt/)
+  await t.call('edit_slide', { course: A, slide: shown.id, visual: { type: 'photo', image: found.candidates[0].id, alt: 'a red bird with a crest' } })
+  const v = slideOf(shown.id).visual
+  assert.deepEqual([v.type, v.credit, v.license], ['photo', '© A Tester', 'CC-BY'], 'the credit and license are saved with the slide')
+  assert.equal((await fetch(`http://127.0.0.1:${PORT}/image/${v.file}`)).headers.get('content-type'), 'image/png')
+  assert.equal((await fetch(`http://127.0.0.1:${PORT}/image/..%2Findex.json`)).headers.get('content-type')?.includes('json'), false)
+}
+
+// "Just teach me" on the second starting question: the questions stop and every answer so far is kept.
+{
+  p.send({ type: 'start', text: 'Knots' })
+  const K = (await t.next('new_course_request')).course
+  p.send({ type: 'open', course: K })
+  await t.next('course_opened')
+  const KC = () => p.state().course
+  const k1 = await t.call('show_slide', { course: K, kind: 'calibration', opening: true, name: 'Before we start', questions: [{ prompt: 'What do you already know about knots?' }] })
+  p.send({ type: 'submit', course: K, slide: k1.slide, answers: { q1: { text: 'I can tie a bowline' } } })
+  await t.next('calibration_submitted')
+  const k2 = await t.call('show_slide', { course: K, kind: 'calibration', name: 'Where you are', questions: [{ prompt: 'Which holds under load?', choices: ['Bowline', 'Granny'], correct: 'Bowline' }, { prompt: 'When does a bowline fail?' }, { prompt: 'Third' }] })
+  const pick = KC().slides.at(-1).questions[0].choices.indexOf('Bowline')
+  p.send({ type: 'quiz_progress', course: K, slide: k2.slide, index: 1, answers: { q1: { choice_index: pick } } })
+  await wait(120)
+  p.send({ type: 'button', course: K, slide: k2.slide, name: 'just_teach', answers: { q1: { choice_index: pick } } })
+  const jt = await t.next('just_teach_me')
+  assert.deepEqual(jt.body.answers_so_far.map((x) => x.text ?? x.choice), ['I can tie a bowline', 'Bowline'], 'the opening answer and the one on this page are both kept')
+  assert.match(jt.body.how, /Explain first: yes/)
+  const page2 = KC().slides.at(-1)
+  assert.equal(page2.quiz.done, true)
+  assert.equal(page2.quiz.stopped, true)
+  assert.equal(page2.quiz.skipped, false, 'stopping is not skipping: the answers count')
+  assert.equal(page2.questions[0].attempts.at(-1).choice, 'Bowline')
+  assert.equal(page2.questions[1].attempts.length, 0, 'the question they stopped on is left unanswered, not marked')
+  assert.equal(KC().chat.at(-1).text, 'Just teach me.')
+  p.send({ type: 'button', course: K, slide: k2.slide, name: 'just_teach' })
+  await wait(120)
+  assert.equal(t.events.length, 0, 'a second press does nothing')
+  assert.equal((await t.call('respond', { course: K, slide: k2.slide, text: 'Got it. Here’s the plan.', making_next: false })).ok, true, 'Chiron can reply on the page they stopped on')
+  await t.call('create_course', { course: K, title: 'Knots', level: 'some_background', topics: [{ title: 'Hitches' }] })
+  // The recognition game: Chiron supplies a deck, the app runs it in its own frame and reports back.
+  const pA = await t.call('find_images', { query: 'ca cb cc cd ce', source: 'inaturalist', count: 12 })
+  const pB = await t.call('find_images', { query: 'ta tb tc td', source: 'inaturalist', count: 12 })
+  assert.equal(pA.candidates.length, 5, 'find_images can return more than six for the game')
+  const [a1, ...aRest] = pA.candidates.map((x) => x.id), bAll = pB.candidates.map((x) => x.id)
+  const deck = { title: 'Two knots', kind: 'sight', groups: [['bowline', 'sheet']], items: [{ id: 'bowline', name: 'Bowline', photos: [a1, ...aRest], spots: { [a1]: [0.4, 0.5] } }, { id: 'sheet', name: 'Sheet bend', photos: bAll }], pairs: [{ a: 'bowline', b: 'sheet', tell: 'The loop.', a_is: 'A fixed loop', b_is: 'No loop' }] }
+  assert.match((await t.call('show_slide', { course: K, kind: 'recognize', recognize: { ...deck, groups: [['bowline'], ['sheet']] } })).problem, /Start with two/)
+  assert.match((await t.call('show_slide', { course: K, kind: 'recognize', recognize: { ...deck, pairs: [] } })).problem, /need a pair with a tell/)
+  assert.match((await t.call('show_slide', { course: K, kind: 'recognize', recognize: { ...deck, items: [deck.items[0], { ...deck.items[1], photos: ['nope'] }] } })).problem, /no picture "nope"/)
+  assert.match((await t.call('show_slide', { course: K, kind: 'recognize', text: 'Robins have red chests.', recognize: deck })).problem, /holds only the game/)
+  const rs = await t.call('show_slide', { course: K, kind: 'recognize', recognize: deck })
+  assert.ok(rs.slide, JSON.stringify(rs))
+  p.send({ type: 'next', course: K })
+  await wait(150)
+  const onPage = KC().slides.at(-1)
+  assert.deepEqual(onPage.recognize, { title: 'Two knots', reported: false, done: false }, 'the deck, which holds the answers, never goes to the lesson page')
+  assert.ok(!JSON.stringify(KC()).includes('Sheet bend'), 'no item names anywhere in the page state')
+  const got = await fetch(`http://localhost:${PORT}/recognize/${K}/${rs.slide}`)
+  const html = await got.text()
+  assert.equal(got.status, 200)
+  assert.ok(html.includes('"name":"Sheet bend"') && html.includes('/image/') && html.includes('SAVED=null'), 'the game frame gets the deck with its pictures')
+  assert.equal((await fetch(`http://localhost:${PORT}/recognize/${K}/nope`)).status, 404)
+  assert.match((await t.call('respond', { course: K, slide: rs.slide, text: 'x' })).problem, /still running/)
+  p.send({ type: 'recognize', course: K, slide: rs.slide, kind: 'state', state: { v: 2, q: 3, inPlay: ['bowline', 'sheet'] } })
+  await wait(120)
+  assert.equal(t.events.length, 0, 'answers inside the game are not sent to Chiron one by one')
+  assert.ok((await (await fetch(`http://localhost:${PORT}/recognize/${K}/${rs.slide}`)).text()).includes('SAVED={"v":2,"q":3'), 'their place in the game is saved and handed back')
+  p.send({ type: 'recognize', course: K, slide: rs.slide, kind: 'report', done: true, results: 'Recognize results: Two knots\n- Bowline: still learning', state: { v: 2, q: 9, done: true } })
+  const rep = await t.next('recognize_report')
+  assert.equal(rep.body.finished, true)
+  assert.match(rep.body.results, /Bowline: still learning/)
+  p.send({ type: 'recognize', course: K, slide: rs.slide, kind: 'report', done: true, results: 'Recognize results: Two knots\n- Bowline: still learning', state: { v: 2, q: 9, done: true } })
+  await wait(120)
+  assert.equal(t.events.length, 0, 'the same report is not sent twice')
+  assert.equal((await t.call('respond', { course: K, slide: rs.slide, text: 'Both still new, which is right for two in play.', making_next: false })).ok, true)
+  assert.match((await t.call('edit_slide', { course: K, slide: rs.slide, title: 'x' })).problem, /cannot be edited/)
+  p.send({ type: 'open', course: A })
+  await t.next('course_opened')
+  await wait(100)
+}
+
 // Small flashcards: two to four on one slide, each with its own box, sent together.
 {
   const set = (cards) => t.call('show_slide', { course: A, kind: 'card', cards })
@@ -469,7 +590,7 @@ env.CHIRON_TODAY = '2030-01-02'
 t = await tutor()
 const opened = await t.call('open_course', { course: A })
 assert.equal(opened.slides.length, total)
-assert.equal(opened.slides[1].questions[0].attempts.length, 2)
+assert.equal(opened.slides[2].questions[0].attempts.length, 2)
 assert.equal(opened.your_notes, 'next-time note: start with the hotspot')
 assert.equal(opened.review_results_since_last_time[0].rating, 'good')
 assert.equal(opened.learner_file, 'Prefers to be asked.')

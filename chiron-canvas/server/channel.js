@@ -99,7 +99,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
         app.send(JSON.stringify({ type: 'call', id, name: req.params.name, args: req.params.arguments ?? {} }))
       })
     : { ok: false, problem: `The Chiron app server isn't reachable at ${URL_}. It is being started; try again in a few seconds.` }
-  return { content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], isError: result.ok === false }
+  // Pictures in a result (image candidates) go to Claude as pictures, after the text.
+  const { _images, ...rest } = result
+  return { content: [{ type: 'text', text: JSON.stringify(rest, null, 1) }, ...(_images ?? []).map((i) => ({ type: 'image', data: i.data, mimeType: i.mimeType }))], isError: result.ok === false }
 })
 
 await mcp.connect(new StdioServerTransport())

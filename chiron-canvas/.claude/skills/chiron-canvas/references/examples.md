@@ -6,27 +6,43 @@ Copy the shape and length of these, not the words or the number of topics. **Eve
 
 > **Event** `new_course_request`, course `icelands-geology-for-a-trip`: "Iceland's geology, for a trip in May"
 >
-> *[show_slide: calibration, name "Where to start", title "Before we start", text "Three quick ones so I know where to begin. Skip anything." Questions that climb: (tap) "Which of these is a plate boundary?" with three choices of similar length. (typed) "Why do you think Iceland's volcanoes run in a line across the island?" (typed) "Hawaii has a hotspot and no ridge. What would you expect to differ about its volcanoes?"]*
+> *[show_slide: calibration, opening true, name "Before we start". One typed question: "What do you already know about Iceland's geology? 'Nothing' is a fine answer."]* They already said what it's for, so only the rest is asked.
+>
+> **Event** `calibration_submitted`, stage `before_we_start`: "I know it's volcanic and sits on some kind of plate boundary. Not much past that."
+>
+> *[show_slide: calibration, name "Where you're at", text "Cool, here are a few questions so I can see where you're at." (typed) "Why do Iceland's volcanoes run in a line across the island?" (typed) "Hawaii has volcanoes and no plate boundary. What would you expect to differ about them?" (tap) "Which way does the ground move at a boundary where plates pull apart?" with three choices of similar length.]*
 
-No reply and no topics yet. The first thing they do is answer those, one at a time. The map is planned from what they show.
+Some background: a middle one, a harder one, and one that leans on a basic. No reply between the pages and no topics yet. The map is planned from what they show.
+
+## "Nothing": no questions
+
+> **Event** `calibration_submitted`, stage `before_we_start`: "nothing really. want to understand my pay stub"
+>
+> *[respond, expects_answer false: "Got it. Here's the plan. We start from the top of the stub and work down, about forty minutes."]*
+>
+> *[create_course: level "new", topics from the beginning, takeaway_title "Read your own pay stub"]* Then the first slide.
 
 ## An expert: skip the basics, offer directions
 
 > **Event** `new_course_request`: "orbital mechanics"
 >
-> *[show_slide: calibration. (tap) "A satellite in a lower orbit moves: faster / slower / the same?" (typed) "Why does a Hohmann transfer use two burns?" (typed) "Where does the patched-conic approximation stop being good enough?"]*
+> *[show_slide: calibration, opening true. "What do you already know about orbital mechanics, and what do you want to be able to do with it? 'Nothing' is a fine answer."]*
 >
-> **Event** `calibration_submitted`: all three right. The third names the sphere-of-influence boundary and low-energy transfers, unprompted.
+> **Event** `calibration_submitted`, stage `before_we_start`: "Aero MS, I do two-body and Hohmann design at work. Want to get into low-energy trajectories."
 >
-> *[show_slide: question, "Why is a bi-elliptic transfer ever cheaper than a Hohmann, and roughly when?"]* One harder follow-up, because the hardest one went well. It shows by itself.
+> *[show_slide: calibration, name "Where you're at", text "Cool, here are a few questions so I can see where you're at." One question: "Where does the patched-conic approximation stop being good enough?"]* They know a lot, so it starts hard.
 >
-> **Event** `answer_submitted`: "When the radius ratio is above about 12, the far apoapsis burn makes the plane change and circularisation cheap enough to pay for the third burn."
+> **Event** `calibration_submitted`: names the sphere-of-influence boundary and low-energy transfers, unprompted.
 >
-> *[respond, offers Low-thrust transfers / Three-body dynamics / Perturbations and J2 / Orbit determination / Something else, expects_answer false: "Right, about 11.94. I'll skip two-body basics and Hohmann entirely. Where do you want to go?"]*
+> *[show_slide: calibration, name "One more", one question: "Why is a bi-elliptic transfer ever cheaper than a Hohmann, and roughly when?"]* One harder follow-up, because the hard one went well. No more after it.
+>
+> **Event** `calibration_submitted`: "When the radius ratio is above about 12, the far apoapsis burn makes the plane change and circularisation cheap enough to pay for the third burn."
+>
+> *[respond, offers Low-thrust transfers / Three-body dynamics / Perturbations and J2 / Orbit determination / Something else, expects_answer false: "Got it. I'll skip two-body basics and Hohmann entirely. Where do you want to go?"]*
 >
 > **Event** `offer_picked`: three_body
 >
-> *[create_course: course id, level "expert", topics from that direction only]* Then the first slide, at hard, in the field's own terms.
+> *[say: "Here's the plan."]* *[create_course: course id, level "expert", topics from that direction only]* Then the first slide, at hard, in the field's own terms.
 
 ## A big request from home
 
@@ -48,7 +64,7 @@ No reply and no topics yet. The first thing they do is answer those, one at a ti
 
 > **Event** `calibration_submitted`: q1 "The volcanoes push the land apart?", q2 right, q3 "the black beaches"
 >
-> *[respond: "You've got that the land is coming apart there, and that's the big piece. We'll start with what's doing the pulling. This should take about an hour in all."]*
+> *[respond: "Got it. Here's the plan. You've got that the land is coming apart there, so we start with what's doing the pulling. About an hour in all."]*
 >
 > *[create_course: course `icelands-geology-for-a-trip`, title "Iceland's geology", level "some_background", topics Why Iceland exists / Its volcanoes / Ice and hot water, takeaway_title "Make your trip guide"]*
 >
@@ -161,6 +177,22 @@ Card 1 is added as written. Card 2 comes back with "So the car doesn't stall." s
 > *[respond, retry true: "That's the grip too high. Slide your hand down so only two fingers and your thumb hold it: the swinging handle needs the space. Ten more, slowly."]*
 
 No "what do you think happens if you hold the other handle." Safety is told, the move is shown, and they go and do it.
+
+## Learned by sight: photos, then a photo sort
+
+A course on backyard birds. Recognition, so photos.
+
+> *[find_images: query "Cardinalis cardinalis", source "inaturalist"]* Six come back. The second is a female and the fourth is half hidden by leaves. The first is a male, side on, sharp.
+>
+> *[show_slide: explain, name "Cardinal", visual {type "photo", image "<first id>", alt "A red bird with a pointed crest and a black mask around an orange bill"}, text "Two marks settle it: the **crest** and the black **mask** around the bill."]*
+>
+> Later, after the blue jay: *[say, offers "Quick drill, 5 questions" / "Skip": "Want to try telling them apart?"]*
+>
+> *[show_slide: drill, options ["Northern cardinal", "Blue jay"], ten questions, each {situation "Which bird is this?", photo "<a different id each time>", photo_alt, answer, reason "Crest and black mask."}]*
+
+The wing-bar and eye-ring slide between them is a drawing: it shows where to look, which no photo does as cleanly.
+
+Other subjects, other sources: Saturn's rings from `nasa`, a Hokusai print from `met`, a Gothic arch from `commons`.
 
 ## Answer first, then look it up
 

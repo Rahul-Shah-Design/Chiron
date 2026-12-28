@@ -1,6 +1,7 @@
 // A quick drill. One situation in large text, two to four big buttons (or a short typed answer),
 // right or wrong at once with a one-line reason. Dots for progress. No timer, points, lives or
 // streaks. The app marks it; Chiron hears the results at the end.
+import { Photo } from './parts.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Rich } from './bits.jsx'
 
@@ -56,6 +57,7 @@ export default function DrillPage({ course, slide, send, connected, onClose }) {
 
       {q && (
         <div className="drill-stage">
+          {q.photo && <Photo photo={q.photo} small />}
           <p className="drill-situation" tabIndex={-1} ref={stage}><Rich text={q.situation} as="span" /></p>
           {buttons ? (
             <div className="drill-buttons" role="group" aria-label="Your answer">
@@ -73,6 +75,7 @@ export default function DrillPage({ course, slide, send, connected, onClose }) {
 
       {showing && (
         <div className="drill-stage">
+          {showing.photo && <Photo photo={showing.photo} small />}
           <p className="drill-situation was"><Rich text={showing.situation} as="span" /></p>
           <div className={`drill-result ${showing.right ? 'hit' : 'miss'}`} role="status">
             <strong>{showing.right ? '✓ Right.' : `✕ Not this time. It’s ${showing.answer}.`}</strong>
